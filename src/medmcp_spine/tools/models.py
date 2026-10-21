@@ -186,8 +186,12 @@ _SHARED_SEMANTIC: dict[int, str] = {
     100: "Vertebra_Disc",
 }
 
-#: Emitted by post-processing (phase_post), not declared by any model config --
-#: which is why the build checks the configs against these tables as a subset.
+#: The split endplates. The CT model declares them itself; on T2w they are
+#: produced by post-processing, which splits the generic Endplate (62) into a
+#: superior and an inferior plate per vertebra and leaves whatever stays
+#: unclaimed as 62 (spineps/phase_post.py). That asymmetry is why the build
+#: checks each model's config against these tables as a *subset* rather than for
+#: equality.
 _POST_ENDPLATES: dict[int, str] = {
     52: "Vertebral_Body_Endplate_Superior",
     53: "Vertebral_Body_Endplate_Inferior",
@@ -196,6 +200,13 @@ _POST_ENDPLATES: dict[int, str] = {
 #: The values in the semantic mask, **per modality**. The sets genuinely differ:
 #: reading a CT mask with the T2w table names the wrong anatomy and produces
 #: measurements that look plausible and are wrong.
+#:
+#: Transcribed from the baked models' own inference_config.json (resolved
+#: through Location / v_name2idx, as seg_modelconfig does) and widened by what
+#: post-processing can add:
+#:   T2w_semantic_v1.0.9 declares 26, 41-49, 60, 61, 62, 100
+#:   CT_semantic_v2.0.0  declares 41-53, 70-74, 80, 100
+#: plus 52/53 on T2w and a leftover 62 on CT, both from phase_post.
 SEMANTIC_LABELS: dict[Resolved, dict[int, str]] = {
     "t2w": dict(
         sorted(

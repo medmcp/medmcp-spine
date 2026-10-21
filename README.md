@@ -97,8 +97,10 @@ Semantic mask (`*_spine_dseg.nii.gz`), following TPTBox's `Location` numbering:
 | 80 | — | Metal |
 | 100 | Vertebra_Disc | Vertebra_Disc |
 
-Labels 52 and 53 come from post-processing, not from the network, so they do not
-appear in any model's `inference_config`.
+Labels 52 and 53 are the split endplates: the CT model predicts them directly,
+while on T2w post-processing derives them from the generic `Endplate` (62),
+leaving whatever stays unclaimed as 62 — which is also why a CT mask can carry a
+62 its own model never declares.
 
 Instance mask (`*_vert_dseg.nii.gz`): each vertebra carries its own id — 1–7 are
 C1–C7, 8–19 are T1–T12, 20–25 are L1–L6, 26 is S1, 27 is Cocc, and 28 is T13 —
