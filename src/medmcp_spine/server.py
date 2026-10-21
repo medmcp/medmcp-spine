@@ -1,19 +1,17 @@
-"""MCP server entrypoint for medmcp-spine.
-
-Replace this module's tool registrations with your domain tools after
-scaffolding a new repo from the template. See README.md for the full workflow.
-"""
+"""MCP server entrypoint for medmcp-spine."""
 
 from importlib.resources import files as _pkg_files
 
 from mcp.server.fastmcp import FastMCP
 
-from medmcp_spine.tools.example import add_numbers
+from medmcp_spine.tools.catalog import list_spine_labels, list_spine_models
+from medmcp_spine.tools.segmentation import SUBPROCESS_TIMEOUT_SEC, segment_spine
 
 mcp = FastMCP("medmcp-spine")
 
-# Register tools here — one add_tool call per domain tool.
-mcp.add_tool(add_numbers)
+mcp.add_tool(segment_spine)
+mcp.add_tool(list_spine_models)
+mcp.add_tool(list_spine_labels)
 
 
 def server_config() -> dict[str, object]:
@@ -22,12 +20,12 @@ def server_config() -> dict[str, object]:
         "name": "medmcp-spine",
         "command": "medmcp-spine",
         "skills_path": str(_pkg_files("medmcp_spine") / "skills"),
-        "tool_timeout_sec": 300.0,
-        # If this stack is slow to start — importing torch, loading weights — set
-        # a startup budget too. The agent gives a server only a few seconds to
-        # answer "what tools do you have" before giving up, and a stack that
-        # misses that window loads with *no* tools and nothing saying why.
-        # "startup_timeout_sec": 120.0,
+        # A whole-spine run is minutes on a GPU and up to an hour on CPU. Keep in
+        # step with segmentation.SUBPROCESS_TIMEOUT_SEC and the Dockerfile label.
+        "tool_timeout_sec": SUBPROCESS_TIMEOUT_SEC,
+        # No startup budget is declared on purpose: inference happens in a
+        # subprocess, so this module imports neither torch nor SPINEPS and
+        # answers tools/list immediately.
     }
 
 
