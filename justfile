@@ -63,3 +63,9 @@ fix:
 # launches this image on demand via a stacks.d/medmcp-spine.toml manifest.
 docker-build TAG="medmcp-spine:dev":
     docker build -t {{TAG}} .
+
+# Drive the built image over stdio with no network, the way the core launches it
+# (minus the GPU), and assert the protocol stream stays clean. Proves the weights
+# are baked: list_spine_models reads the manifest the build wrote.
+docker-smoke TAG="medmcp-spine:dev":
+    bash scripts/smoke.sh {{TAG}}
