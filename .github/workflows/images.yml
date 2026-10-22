@@ -13,9 +13,9 @@ name: Image
 #   2. Size. The image is 16.7 GB (7.4 GB of installed dependencies -- torch/cu128,
 #      nnU-Net, MONAI, antspyx -- plus 4.9 GB of baked model weights, per
 #      `docker image ls` and `du -sh` inside the image). The amd64 leg itself
-#      fits: the first green run built it cold, with no cache to import, in
-#      6.5 min of build step and 10 min of job. What does not fit is holding the
-#      image twice, which `load: true` does, so this workflow pushes directly and
+#      fits: two cold runs with no cache to import took 6.5 and 8 min of build
+#      step, 10 and 11.5 min of job. What does not fit is holding the image
+#      twice, which `load: true` does, so this workflow pushes directly and
 #      smoke-tests inside the build instead (see the RUN steps at the end of the
 #      Dockerfile).
 #

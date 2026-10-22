@@ -228,8 +228,10 @@ The **Image** workflow builds the same thing on `ubuntu-latest` and, on merge to
 `main`, pushes it as `ghcr.io/medmcp/spine:main` and `ghcr.io/medmcp/spine:<sha>`.
 It pushes rather than loads: a runner has no room to materialise an image this
 size twice, which is why those assertions live in the Dockerfile and fail the
-build before anything is published. A cold run, with no registry build cache to
-import, took 6.5 min in the build step and 10 min for the job (PR #1, 2026-10-21).
+build before anything is published. Two cold pull-request runs, neither with a
+registry build cache to import, took 6.5 and 8 min in the build step and 10 and
+11.5 min for the whole job; the disk reclaim that makes room for the image
+accounts for up to 3 min of that.
 
 It is a stdio MCP server. The medmcp **core** launches it on demand via a
 `stacks.d/medmcp-spine.toml` manifest (`docker run -i --device nvidia.com/gpu=…`,
