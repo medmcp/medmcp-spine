@@ -31,7 +31,7 @@ keys**; changes to those are what the version numbers below track.
   network. The build re-resolves every model id to prove it is local, writes
   `baked_models.json` for the tools' pre-flight check, and verifies each semantic
   model's own `inference_config.json` against the registry's label tables. It
-  also smoke-tests itself, because at ~18 GB CI cannot load the image.
+  also smoke-tests itself, because at 16.7 GB CI cannot load the image.
 - `just docker-smoke`, which drives the built image over stdio with
   `--network none` and asserts the protocol stream carries only JSON.
 
@@ -57,7 +57,7 @@ changed, beyond the move onto the template:
 
 ### Known limitations
 
-- **amd64 only.** The image is ~18 GB and antspyx (pinned to 0.6.3 by SPINEPS)
+- **amd64 only.** The image is 16.7 GB and antspyx (pinned to 0.6.3 by SPINEPS)
   publishes x86_64 wheels only, so the second architecture does not fit a hosted
   runner. The core refuses to install a foreign-arch stack image, so this stack
   is uninstallable on arm64 hosts. `tests/test_image.py` fails the day antspyx

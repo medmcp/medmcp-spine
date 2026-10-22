@@ -149,15 +149,28 @@ Full third-party attribution belongs in [`NOTICE`](NOTICE).
 
 ### Hardware requirements
 
-- `segment_spine`: a CUDA GPU is strongly recommended — minutes per scan against
-  20–60 minutes on CPU, which can exceed this stack's 1800 s tool budget. Roughly
-  8 GB of VRAM covers the instance phase at the default batch size; SPINEPS falls
-  back to one cutout at a time on out-of-memory. The CPU path works and is
-  reported in the result, with a warning, so a silent fallback never happens.
+- `segment_spine`: a CUDA GPU is strongly recommended. One call on a sagittal
+  T2w of 24 × 448 × 438 voxels at 3.3 × 0.63 × 0.64 mm took **87 s** on a single
+  NVIDIA A40, over stdio with the container already up (measured 2026-10-22,
+  `labeling=True`, the crop phase not triggered). 65 s of that is the SPINEPS
+  pipeline, which the result reports as `runtime_sec`. The rest is start-up cost
+  the subprocess pays per call: 17 s to import SPINEPS and torch and 3 s to load
+  the three models, measured separately in the same image. A high-resolution T2w
+  also runs the crop phase, and every CT runs it unconditionally, so both take
+  longer than the numbers above. On CPU the same work is 20–60 minutes and can
+  exceed this stack's 1800 s tool budget. Roughly 8 GB of VRAM covers the
+  instance phase at the default batch size; SPINEPS falls back to one cutout at a
+  time on out-of-memory. The CPU path works and is reported in the result, with a
+  warning, so a silent fallback never happens.
 - `list_spine_models`, `list_spine_labels`: no GPU, no weights, no I/O.
-- The image is about 18 GB (≈9 GB dependencies, ≈5 GB baked weights) and
-  **amd64 only** today; see [`.github/workflows/images.yml`](.github/workflows/images.yml)
-  for why, and note that the core refuses to install a foreign-arch stack image.
+- The image is **16.7 GB**: 7.4 GB of installed dependencies (torch/cu128,
+  nnU-Net, MONAI, antspyx), 4.9 GB of baked weights (2.6 GB SPINEPS, 2.3 GB
+  VIBESeg), and the shared `medmcp-base` layers underneath. It is **amd64 only**
+  today, because antspyx, pinned to 0.6.3 by SPINEPS, publishes x86_64 wheels
+  only, and an aarch64 source build on top of an image this size does not fit a
+  hosted runner; [`.github/workflows/images.yml`](.github/workflows/images.yml)
+  has the full reasoning. The core refuses to install a foreign-arch stack image,
+  so this stack is uninstallable on arm64 hosts.
 - **Runs fully offline.** The weights are baked into the image and the container
   needs no network at inference time.
 
@@ -210,6 +223,13 @@ offline guarantee), and each semantic model's own `inference_config.json` must
 resolve to a label set contained in the tables above. A new SPINEPS release that
 renames a weight folder or adds a label therefore fails the build instead of
 silently downloading at inference time or mislabelling a structure.
+
+The **Image** workflow builds the same thing on `ubuntu-latest` and, on merge to
+`main`, pushes it as `ghcr.io/medmcp/spine:main` and `ghcr.io/medmcp/spine:<sha>`.
+It pushes rather than loads: a runner has no room to materialise an image this
+size twice, which is why those assertions live in the Dockerfile and fail the
+build before anything is published. A cold run, with no registry build cache to
+import, took 6.5 min in the build step and 10 min for the job (PR #1, 2026-10-21).
 
 It is a stdio MCP server. The medmcp **core** launches it on demand via a
 `stacks.d/medmcp-spine.toml` manifest (`docker run -i --device nvidia.com/gpu=…`,
