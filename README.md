@@ -1,62 +1,112 @@
-# medmcp-template
+# medmcp-spine
 
-Scaffolding template for packages in the [medmcp](https://github.com/medmcp) ecosystem — foundations (e.g. `medmcp-dicom`), stacks (e.g. `medmcp-neuro`), and supporting tools.
+Whole-spine segmentation as an installable [MedMCP](https://medmcp.ai) tool
+stack, wrapping [SPINEPS](https://github.com/Hendrik-code/spineps).
 
-Each package built from this template is a **distributable Python package** that exposes an **MCP (Model Context Protocol) server** over stdio.
-An LLM (e.g. a local Gemma4 instance) invokes the registered tools by name to perform medical image processing tasks.
+Segments a sagittal T2-weighted MR or a CT scan into a **semantic mask** of the
+spinal structures (vertebra subregions, discs, endplates, and — on MR — spinal
+cord and canal), an **instance mask** separating individual vertebrae and
+intervertebral discs, **named vertebra levels** (C1, T5, L3 …), a **centroid
+file**, per-structure **volume tables** and a **QC snapshot**.
 
-Click **Use this template** on GitHub to scaffold a new package.
+<p align="center">
+  <a href="https://medmcp.ai">medmcp.ai</a> ·
+  <a href="https://github.com/medmcp/medmcp">main repository</a>
+</p>
+
+> [!NOTE]
+> This repository is for developers. To use the stack, install the MedMCP app and
+> add it through the workspace UI (**Settings → Stacks → Available →
+> medmcp-spine**), which pulls the image, reads its `org.medmcp.stack` label,
+> extracts the skill and writes the `stacks.d/medmcp-spine.toml` manifest.
 
 > [!WARNING]
-> MedMCP and its ecosystem are research software under active development and are **not licensed for clinical use**.
+> SPINEPS and MedMCP are research software under active development and are
+> **not licensed for clinical use**. Segmentations produced here are research
+> outputs, not clinical findings.
 
 ---
 
 ## Tool inventory
 
-<!-- Replace this table after scaffolding. One row per registered MCP tool. -->
-
 | Tool name | Description | Inputs | Outputs |
 |---|---|---|---|
-| `add_numbers` | Placeholder — adds two floats | `a: float`, `b: float` | `{"result": float}` |
+| `segment_spine` | Run the SPINEPS pipeline on one volume: semantic and instance masks, vertebra labeling, centroids, volumes, snapshot | `input_path: Path`, `output_dir: Path \| None`, `modality: "auto" \| "t2w" \| "ct"`, `labeling: bool`, `device: "auto" \| "cuda" \| "mps" \| "cpu"`, `override: bool`, `ignore_compatibility: bool` | Eight paths (`semantic_path`, `instance_path`, two `*_labels.csv`, two `*_volumes.csv`, `centroids_path`, `snapshot_path`), the `derivatives_dir`, `vertebrae`, `n_discs`, `device`, `crop_applied`, `reused`, `warnings` |
+| `list_spine_models` | Which models ship in this image and run offline | — | `available`, `unavailable`, `modalities`, `weights_dir`, `weights_present`, `warnings` |
+| `list_spine_labels` | Label integers for the semantic and instance masks, per modality | `modality: "all" \| "t2w" \| "ct"` | `semantic` (per modality), `instance`, the disc/endplate offset convention |
 
-### Bundled tools
+Outputs follow the ecosystem's naming: `<stem>_spine_dseg.nii.gz` and
+`<stem>_vert_dseg.nii.gz` for the two masks, a `<stem>_*_labels.csv`
+(`label,structure`) and `<stem>_*_volumes.csv` (`structure,volume_mm3`) for each,
+plus `<stem>_ctd.json` and `<stem>_snapshot.png`. SPINEPS's own BIDS derivatives
+tree is kept alongside, under `<output_dir>/<stem>_spineps/derivatives_seg/`, for
+anything that wants the raw masks or the per-phase intermediates.
 
-<!-- REPLACE THIS SECTION, and keep it in step with NOTICE.
+Volumes are voxel counts times the voxel volume, with no partial-volume
+correction — approximate, and more so on thick slices.
 
-A stack that wraps third-party software, or bakes pretrained weights into its
-published image, redistributes them: each stays under its own license and most
-carry citation requirements. List what you bundle, what uses it, where it comes
-from, and under what licence — one row each — then mirror it in NOTICE.
+## Models
 
-| Tool / weights | Used by | Source | License |
-|---|---|---|---|
-| example-tool | `your_tool` | [upstream](https://example.org) package dependency (baked into the image) | [Apache 2.0](https://example.org/LICENSE) |
--->
+| Model | Phase | Modality | Baked | What it does |
+|---|---|---|---|---|
+| `vibeseg-100` | crop | any | yes | VIBESegmentator whole-body model (TPTBox dataset 100). Predicts the spine so the pipeline can crop to it before segmenting. Mandatory for CT (needs_corp) and used for high-resolution T2w. |
+| `t2w` | semantic | t2w | yes | Semantic segmentation of 14 spinal structures on sagittal T2w MR. |
+| `instance` | instance | t2w | yes | Vertebra and disc instance masks from the T2w semantic mask. |
+| `t2w_labeling` | labeling | t2w | yes | Vertebra labeling (VERIDAH) for T2w MR: names each instance C1-L6/S1. |
+| `ct` | semantic | ct | yes | Semantic segmentation of the spinal structures on CT. |
+| `ct_instance` | instance | ct | yes | Vertebra and disc instance masks from the CT semantic mask. |
+| `ct_labeling` | labeling | ct | yes | Vertebra labeling for CT: names each instance C1-L6/S1. |
+| `t1w` | semantic | t1w | no | Semantic segmentation on T1w MR. Not shipped in this image. |
+| `vibe` | semantic | vibe | no | Semantic segmentation on VIBE MR. Not shipped in this image. |
 
-N/A — placeholder package. It bundles no third-party tools and no pretrained
-weights, so there is nothing to attribute yet.
+Weights are **baked into the image at build time**: stack containers run with a
+single bind mount and no network egress, so nothing is downloaded at inference
+time. [`tools/models.py`](src/medmcp_spine/tools/models.py) is the single source
+of truth — the Dockerfile reads it to decide what to bake, and the tools read it
+to report what they can run, so the image and its advertised capabilities cannot
+drift apart. `t1w` and `vibe` are declared but not baked, so
+`list_spine_models()` can explain the gap instead of failing on a download.
 
-### Citation
+`vibeseg-100` is easy to miss and **not optional**. It is a TPTBox model, not a
+SPINEPS one, used to crop to the spine before segmenting. The CT semantic model's
+`inference_config` sets `needs_corp: true`, which makes that step unconditional,
+and `auto_crop_to_spine="auto"` also fires when the semantic model's largest
+spacing is ≤ 1.2 mm and the volume exceeds 200³ voxels — the common T2w case.
+Without it baked, the first CT call would try to pull ~2 GB mid-inference and
+fail in an egress-less container.
 
-<!-- REPLACE THIS SECTION if your stack wraps published scientific methods.
-Results produced with them should cite the underlying work, not this package:
+## Labels
 
-- **Tool name** — Author A, et al. Title. *Journal* (Year). [doi:...](https://doi.org/...)
--->
+The label sets **differ by modality**, which matters: reading a CT mask with the
+T2w table names the wrong anatomy and yields measurements that look plausible and
+are wrong. Call `list_spine_labels()` for the modality that produced the mask.
 
-N/A — placeholder package, no third-party methods to cite.
+Semantic mask (`*_spine_dseg.nii.gz`), following TPTBox's `Location` numbering:
 
-Full third-party attribution belongs in [`NOTICE`](NOTICE).
+| Label | T2w | CT |
+|---|---|---|
+| 26 | S1 (sacrum) | — |
+| 41–48 | posterior elements (arcus, spinosus, costal, articular L/R) | same |
+| 49 | Vertebra_Corpus_border | same |
+| 50 | — | Vertebra_Corpus |
+| 51 | — | Dens_axis |
+| 52 / 53 | Vertebral_Body_Endplate_Superior / _Inferior | same |
+| 60 / 61 | Spinal_Cord / Spinal_Canal | — |
+| 62 | Endplate | Endplate |
+| 70–74 | — | sacral ala L/R, posterior sacral elements, body, endplate |
+| 80 | — | Metal |
+| 100 | Vertebra_Disc | Vertebra_Disc |
 
-### Hardware requirements
+Labels 52 and 53 are the split endplates: the CT model predicts them directly,
+while on T2w post-processing derives them from the generic `Endplate` (62),
+leaving whatever stays unclaimed as 62 — which is also why a CT mask can carry a
+62 its own model never declares.
 
-<!-- Document GPU/CPU/RAM requirements per tool, e.g.:
-- `brain_extract`: CUDA GPU recommended (≥8 GB VRAM), CPU fallback available (~3× slower)
-- `register`: CPU-only, ≥16 GB RAM for typical T1w volumes
--->
-
-N/A — placeholder package.
+Instance mask (`*_vert_dseg.nii.gz`): each vertebra carries its own id — 1–7 are
+C1–C7, 8–19 are T1–T12, 20–25 are L1–L6, 26 is S1, 27 is Cocc, and 28 is T13 —
+while the disc below vertebra X is `100 + X` and its endplate `200 + X`. Without
+`labeling=True` the ids are the order the vertebrae were found, **not** anatomical
+levels, and the tool refuses to name them.
 
 ---
 
@@ -64,11 +114,65 @@ N/A — placeholder package.
 
 | Skill | What it is for |
 |---|---|
-| `<task-name>` | REPLACE ME — one line on the task this skill guides the agent through. |
+| `spine-segmentation` | Confirming the input and modality, running `segment_spine`, and interpreting the masks without guessing label integers. |
 
-Skills live in `src/<package>/skills/<task-name>/SKILL.md`: the workflow steps and
-the gotchas for a task, not a description of the tools. The `name:` field must
-match the directory name.
+Skills live in `src/medmcp_spine/skills/<task-name>/SKILL.md`: the workflow steps
+and the gotchas for a task, not a description of the tools. The `name:` field
+matches the directory name.
+
+### Bundled tools
+
+| Tool / weights | Used by | Source | License |
+|---|---|---|---|
+| SPINEPS (code + semantic/instance/labeling weights, baked into the image) | `segment_spine` | [Hendrik-code/spineps](https://github.com/Hendrik-code/spineps) | [Apache 2.0](https://github.com/Hendrik-code/spineps/blob/main/LICENSE) |
+| VIBESegmentator dataset-100 weights (spine crop, baked into the image) | `segment_spine` | [TPTBox](https://github.com/Hendrik-code/TPTBox) | [Apache 2.0](https://github.com/Hendrik-code/TPTBox/blob/main/LICENSE) |
+| nnU-Net v2 (inference engine behind both phases) | `segment_spine` | [MIC-DKFZ/nnUNet](https://github.com/MIC-DKFZ/nnUNet) | [Apache 2.0](https://github.com/MIC-DKFZ/nnUNet/blob/master/LICENSE) |
+| ANTs / antspyx (N4 bias field correction) | `segment_spine` | [ANTsX/ANTsPy](https://github.com/ANTsX/ANTsPy) | [Apache 2.0](https://github.com/ANTsX/ANTsPy/blob/master/LICENSE.md) |
+| MONAI, PyTorch Lightning (model code and inference plumbing) | `segment_spine` | [MONAI](https://github.com/Project-MONAI/MONAI), [Lightning](https://github.com/Lightning-AI/pytorch-lightning) | Apache 2.0 |
+
+### Citation
+
+Results produced with this stack should cite the underlying work, not this
+package:
+
+- **SPINEPS** — Möller H, et al. "SPINEPS—automatic whole spine segmentation of
+  T2-weighted MR images using a two-phase approach to multi-class semantic and
+  instance segmentation." *European Radiology* (2024).
+  [doi:10.1007/s00330-024-11155-y](https://doi.org/10.1007/s00330-024-11155-y)
+- **VIBESegmentator** (the spine crop) — *European Radiology* (2025).
+  [doi:10.1007/s00330-025-12035-9](https://doi.org/10.1007/s00330-025-12035-9)
+- **nnU-Net** — Isensee F, et al. "nnU-Net: a self-configuring method for deep
+  learning-based biomedical image segmentation." *Nature Methods* (2021).
+  [doi:10.1038/s41592-020-01008-z](https://doi.org/10.1038/s41592-020-01008-z)
+
+Full third-party attribution belongs in [`NOTICE`](NOTICE).
+
+### Hardware requirements
+
+- `segment_spine`: a CUDA GPU is strongly recommended. One call on a sagittal
+  T2w of 24 × 448 × 438 voxels at 3.3 × 0.63 × 0.64 mm took **87 s** on a single
+  NVIDIA A40, over stdio with the container already up (measured 2026-10-22,
+  `labeling=True`, the crop phase not triggered). 65 s of that is the SPINEPS
+  pipeline, which the result reports as `runtime_sec`. The rest is start-up cost
+  the subprocess pays per call: 17 s to import SPINEPS and torch and 3 s to load
+  the three models, measured separately in the same image. A high-resolution T2w
+  also runs the crop phase, and every CT runs it unconditionally, so both take
+  longer than the numbers above. On CPU the same work is 20–60 minutes and can
+  exceed this stack's 1800 s tool budget. Roughly 8 GB of VRAM covers the
+  instance phase at the default batch size; SPINEPS falls back to one cutout at a
+  time on out-of-memory. The CPU path works and is reported in the result, with a
+  warning, so a silent fallback never happens.
+- `list_spine_models`, `list_spine_labels`: no GPU, no weights, no I/O.
+- The image is **16.7 GB**: 7.4 GB of installed dependencies (torch/cu128,
+  nnU-Net, MONAI, antspyx), 4.9 GB of baked weights (2.6 GB SPINEPS, 2.3 GB
+  VIBESeg), and the shared `medmcp-base` layers underneath. It is **amd64 only**
+  today, because antspyx, pinned to 0.6.3 by SPINEPS, publishes x86_64 wheels
+  only, and an aarch64 source build on top of an image this size does not fit a
+  hosted runner; [`.github/workflows/images.yml`](.github/workflows/images.yml)
+  has the full reasoning. The core refuses to install a foreign-arch stack image,
+  so this stack is uninstallable on arm64 hosts.
+- **Runs fully offline.** The weights are baked into the image and the container
+  needs no network at inference time.
 
 ---
 
@@ -98,21 +202,40 @@ For local agent use, install the stack into its own uv tool environment:
 uv tool install --editable .
 ```
 
-The package registers itself via the `[medmcp.stacks]` entry point. The local
-agent autodiscovers it on the next session — no manual config needed.
+The package registers itself via the `[medmcp.stacks]` entry point, and a
+uv-tool install wins over a container manifest of the same name, so this shadows
+the installed image until you `uv tool uninstall medmcp-spine`.
+
+Python is pinned to ≥ 3.12 and CI tests 3.12 and 3.13. torch is pinned to
+`2.7.1` from the **cu128** index to match the fleet's CUDA 12.8 / driver R570
+floor — do not add `--torch-backend=auto`, which would override that pin.
 
 ### Container image (deployment)
 
 ```bash
 just docker-build           # build the stack image (FROM medmcp-base)
+just docker-smoke           # drive it over stdio with --network none
 ```
 
+The build bakes every model listed in `tools/models.py` and then verifies it: each
+id must re-resolve to a folder inside `$SPINEPS_SEGMENTOR_MODELS` (the actual
+offline guarantee), and each semantic model's own `inference_config.json` must
+resolve to a label set contained in the tables above. A new SPINEPS release that
+renames a weight folder or adds a label therefore fails the build instead of
+silently downloading at inference time or mislabelling a structure.
+
+The **Image** workflow builds the same thing on `ubuntu-latest` and, on merge to
+`main`, pushes it as `ghcr.io/medmcp/spine:main` and `ghcr.io/medmcp/spine:<sha>`.
+It pushes rather than loads: a runner has no room to materialise an image this
+size twice, which is why those assertions live in the Dockerfile and fail the
+build before anything is published. Two cold pull-request runs, neither with a
+registry build cache to import, took 6.5 and 8 min in the build step and 10 and
+11.5 min for the whole job; the disk reclaim that makes room for the image
+accounts for up to 3 min of that.
+
 It is a stdio MCP server. The medmcp **core** launches it on demand via a
-`stacks.d/<your-package>.toml` manifest (`docker run -i …`; GPU stacks add
-`--device nvidia.com/gpu=all`, CDI), so deployment nodes need no host Python
-install. Build both architectures — the core refuses to install a foreign-arch
-image rather than failing later with "exec format error". Pin any GPU/CUDA build
-in `pyproject.toml` against the fleet driver floor (CUDA 12.8 / driver R570).
+`stacks.d/medmcp-spine.toml` manifest (`docker run -i --device nvidia.com/gpu=…`,
+CDI), so deployment nodes need no host Python install.
 
 ### Staying in sync with the template
 
@@ -121,87 +244,14 @@ listed in `scripts/shared-files.txt`. The **Template drift** workflow reports wh
 one of them diverges; `./scripts/sync-from-template.sh` pulls them back. A change
 that belongs in every stack goes in the template, not here.
 
----
+## Pairs with
 
-<!-- TEMPLATE-ONLY:START -->
-<!-- Everything between these markers is scaffolding instructions for
-     someone creating a stack FROM this template. `scripts/rename.sh`
-     deletes it, so a scaffolded repo never ships it. -->
-
-## What's in the box
-
-| Area | Files | Notes |
-|---|---|---|
-| Build / deps | `pyproject.toml`, `.python-version` | uv-managed, Python ≥3.12, `mcp>=1.0` |
-| MCP server | `src/medmcp_template/server.py` | FastMCP over stdio; `server_config()` enables autodiscovery; add tools here |
-| Tool scaffold | `src/medmcp_template/tools/example.py` | One file per tool group; include `_render` key for format-critical tools |
-| AgentSkill | `src/medmcp_template/skills/<task-name>/SKILL.md` | Workflow steps + gotchas; `name` field must match directory name |
-| Dev workflow | `justfile`, `.pre-commit-config.yaml` | `just setup`, `just check`, `just fix` |
-| Dev container | `.devcontainer/` | Recommended dev workflow (PyCharm / VS Code) — same toolchain as deployment |
-| Container image | `Dockerfile`, `.dockerignore` | Ship the stack as a stdio MCP server image (`FROM medmcp-base`); `just docker-build` |
-| CI | `.github/workflows/ci.yml` | Lint, format-check, pyright (strict), pytest on py3.12 / 3.13 |
-| Contributor docs | `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md` | |
-| Issue management | `.github/ISSUE_TEMPLATE/*`, `PULL_REQUEST_TEMPLATE.md` | Medical-context-aware with PHI warnings |
+- **medmcp-dicom** — produces the NIfTI this stack segments.
+- **medmcp-tptbox** — reorient or resample an input this stack refuses, and feed
+  the `*_vert_dseg.nii.gz` output to its `compute_poi`.
 
 ---
 
-## Using this template
-
-### 1. Scaffold a new repo
-
-Click **Use this template → Create a new repository** on GitHub, then clone locally.
-
-### 2. Rename the placeholder package
-
-```bash
-./scripts/rename.sh medmcp-dicom
-rm scripts/rename.sh
-```
-
-### 3. Update metadata
-
-Edit `pyproject.toml`: set `description`, `keywords`, `authors`, and the `Homepage`/`Issues` URLs.
-
-Confirm that `server_config()` in `server.py` returns the correct `name` and `command` — these must match the renamed console script so the local agent resolves the right binary during autodiscovery.
-
-### 4. Implement your tools
-
-- Add tool functions to `src/<your_package>/tools/`.
-- Register them in `src/<your_package>/server.py` with `mcp.add_tool(your_tool)`.
-- FastMCP derives the MCP `name`, `description`, and `inputSchema` from the function signature and docstring — keep docstrings focused on what the tool does and what it returns.
-- For tools with specific output format requirements, include a `_render` key (str) in the return dict with display rules and a required next action (see `process_image` in `example.py`).
-
-### 5. Update the AgentSkill
-
-- Rename `src/<your_package>/skills/<your_package>/` to a task name (e.g. `explore-data`,
-  `segment-brain`). Update the `name` field in `SKILL.md` to match the new directory name.
-- Replace the placeholder workflow and gotchas with domain-specific guidance.
-- **Do not add output format rules to SKILL.md** — those belong in the tool's `_render`
-  return value. Keep the skill focused on workflow steps and gotchas only.
-
-### 6. Install and activate
-
-Install the package as a uv tool — the local agent autodiscovers it on the next session:
-
-```bash
-uv tool install ./medmcp-dicom          # local dev
-# or
-uv tool install medmcp-dicom            # from PyPI once published
-```
-
-The package declares itself via the `[medmcp.stacks]` entry point (written to `entry_points.txt` at install time). The agent scans all uv tool environments for this section, calls `server_config()` to retrieve the server name and command, and resolves the absolute binary path — no manual edits to `.vibe/config.toml` needed.
-
-The AgentSkill in `src/<your_package>/skills/<task-name>/` is picked up by the agent alongside the MCP server — no separate install step needed.
-
-### 7. Verify
-
-```bash
-just setup && just check
-```
-
----
-
-<!-- TEMPLATE-ONLY:END -->
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Short version: fork, `just setup`, `just check`, open a PR against `main`.
@@ -217,5 +267,7 @@ This project follows the [all-contributors](https://allcontributors.org) specifi
 
 ## License
 
-[Apache 2.0](LICENSE). Third-party tools, model weights, and templates bundled by
-this stack retain their own licenses and are attributed in [`NOTICE`](NOTICE).
+[Apache 2.0](LICENSE). SPINEPS is Apache-2.0; confirm the terms attached to the
+released model weights before redistributing an image that bakes them.
+Third-party tools, model weights, and templates bundled by this stack retain
+their own licenses and are attributed in [`NOTICE`](NOTICE).

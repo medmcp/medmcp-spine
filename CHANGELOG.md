@@ -5,78 +5,69 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+The public contract of a stack is each tool's **name, parameters and result
+keys**; changes to those are what the version numbers below track.
+
 ## [Unreleased]
-
-### Changed
-
-- `LICENSE` is no longer a template-shared file: the licence is each stack's own
-  choice. Most stacks stay Apache-2.0; stacks that build on GPL libraries (such as
-  pingouin) are GPL-3.0, and the drift check no longer flags them.
-- The image workflow no longer rebuilds on every push and every pull request. Path
-  filters limit it to changes that can actually alter the image — the Dockerfile, the
-  dependency files, `src/**`, and the workflow itself — and dependency-bump PRs are
-  skipped, since CI already tests the bump and the image is rebuilt on merge to `main`
-  anyway. Building a stack image costs two native runners and a multi-gigabyte
-  dependency install, so a docs- or test-only commit was buying an image nobody
-  needed. Note that `README.md` and `LICENSE` are copied into the image but never read
-  at runtime, so they deliberately do not trigger a rebuild; a published image can
-  carry a slightly older copy of them. Stacks scaffolded before this should pick the
-  change up — `medmcp-neuro-core`, `medmcp-dicom` and `medmcp-totalsegmentator` have it.
-
-- The scaffolding docs match what a real stack ends up looking like. `CONTRIBUTING.md`
-  told contributors to add an entry to `skills/<pkg>/references/TOOLS.md`, a file that
-  exists in no stack and not in this template either, and it documented neither the
-  versioning policy nor the all-contributors bot — even though `.all-contributorsrc`
-  and the README markers ship here ready for it. The README's weights section is now
-  a bundled-tools table plus a citation section, matching `NOTICE`, which already asked
-  for both. `scripts/rename.sh` names `NOTICE` in its closing checklist, which it
-  never did.
 
 ### Added
 
-- A test asserting `server_config()` still satisfies the core's autodiscovery
-  contract, and a commented `startup_timeout_sec` beside it. A stack that answers
-  too slowly is dropped with no tools and no error, which is a miserable thing to
-  debug from the far side.
+- Whole-spine segmentation on SPINEPS 2.1.3: `segment_spine`,
+  `list_spine_models` and `list_spine_labels`. One call produces the semantic
+  and instance masks, named vertebra levels, centroids, a QC snapshot and
+  per-structure volume tables, written under the caller's `output_dir` and
+  nowhere else.
+- `tools/models.py`, a pure-data registry of the models and their label tables.
+  The container build loads it on its own to decide what to bake and the tools
+  read it to report what they can run, so the image cannot ship a different set
+  than it advertises, and `list_spine_labels` answers without importing SPINEPS,
+  torch or TPTBox.
+- Inference runs out-of-process (`tools/_run_spineps.py`). stdout is the
+  JSON-RPC frame, mcp 1.x does not shield fd 1, and SPINEPS, nnU-Net and ANTs all
+  print to it — a plain `import spineps` emits a multi-page traceback, because
+  MONAI installs a warning handler that dumps a stack for an einops
+  SyntaxWarning. In-process, that alone would corrupt the session.
+- A GPU image with the weights baked at build time, so the container runs with no
+  network. The build re-resolves every model id to prove it is local, writes
+  `baked_models.json` for the tools' pre-flight check, and verifies each semantic
+  model's own `inference_config.json` against the registry's label tables. It
+  also smoke-tests itself, because at 16.7 GB CI cannot load the image.
+- `just docker-smoke`, which drives the built image over stdio with
+  `--network none` and asserts the protocol stream carries only JSON.
 
-- Shared-file sync: `scripts/shared-files.txt` lists what every stack inherits from
-  this template, `scripts/sync-from-template.sh` pulls those files into a stack, and
-  a **Template drift** workflow reports when one has diverged. Four such drifts had
-  already accumulated across the stacks, unnoticed.
-- `NOTICE`, `certs/` (+ `.gitignore` rules) and `.all-contributorsrc`, so a scaffolded
-  stack starts with attribution, proxy-friendly builds and contributor credit rather
-  than acquiring them one repo at a time.
+### Notes for anyone who saw the pre-template prototype
 
-### Changed
+An earlier, unversioned implementation of this stack existed outside git. What
+changed, beyond the move onto the template:
 
-- README carries the all-contributors markers and points at `NOTICE` from the
-  licence section, so `.all-contributorsrc` has somewhere to render and the
-  attribution file is actually discoverable.
+- `spineps.seg_run.process_img_nii` no longer exists in 2.1.x. This calls
+  `segment_image` and reads its documented output keys (`out_spine`, `out_vert`,
+  `out_ctd`, `out_snap`, `out_vibeseg`) instead of guessing artefacts from file
+  names, and it `.load()`s each model, which the prototype never did.
+- mcp 2.x `MCPServer` → `FastMCP` (`mcp>=1.9,<2`, the ecosystem-wide cap), and
+  `get_mcp_config()` → `server.server_config()`. Losing mcp 2.x's fd-1
+  protection is what makes the inference subprocess load-bearing rather than
+  merely tidy.
+- Python 3.13 is supported again: antspyx 0.6.3 ships cp313 wheels, so the old
+  `<3.13` cap is gone and CI tests both versions.
+- Inputs are staged under `output_dir`, so every write stays inside it and a
+  non-standard BIDS `acq-` value can no longer fail a model's compatibility check
+  minutes into a run. The acquisition plane is checked up front from the affine
+  instead.
 
-- `CODEOWNERS` is gone. Every stack repo shipped the same fully commented-out
-  file behind a "replace before the repo goes public" note, so it assigned no
-  ownership and requested no reviews. With two maintainers who already watch
-  these repos it earns nothing today, and under code-owner-gated branch
-  protection it would mean neither maintainer could merge without the other. It
-  is three lines to reinstate when there are outside contributors or genuinely
-  separate areas of ownership.
-- Docs and build files refer to the core repo as `medmcp`, not the pre-rename
-  `medmcp-dev`.
+### Known limitations
 
-- `rename.sh` now finishes the job: it strips the `TEMPLATE-ONLY` sections from
-  README/CONTRIBUTING, points the image workflow at the new stack and enables
-  publishing, and removes itself. `medmcp-dicom` shipped the template's "creating a
-  new package" instructions because these were left to the reader.
-- README follows the same shape as the published stacks (tool inventory, skill
-  inventory, development, contributing, license), so a scaffolded repo starts
-  consistent instead of being reshaped later.
-- The image workflow takes a `concurrency` group. Two merges landing close together
-  could otherwise leave `:main` built from the older commit, silently (medmcp#109).
+- **amd64 only.** The image is 16.7 GB and antspyx (pinned to 0.6.3 by SPINEPS)
+  publishes x86_64 wheels only, so the second architecture does not fit a hosted
+  runner. The core refuses to install a foreign-arch stack image, so this stack
+  is uninstallable on arm64 hosts. `tests/test_image.py` fails the day antspyx
+  ships an aarch64 wheel; the arm64 toolchain stays in the Dockerfile so
+  re-enabling the leg is a workflow change.
+- Volumes are voxel counts times the voxel volume, with no partial-volume
+  correction.
 
-- Container scaffold: `Dockerfile` + `.dockerignore` + `.devcontainer` + `just docker-build`; `org.medmcp.stack` label; `rename.sh` also renames the Dockerfile and devcontainer.json; dev-container-first contributor docs.
+---
 
-- Initial template scaffold: pyproject + uv, ruff + pyright strict, pytest, just, pre-commit
-- GitHub Actions CI workflow (lint, format-check, pyright, pytest on py3.12 / 3.13)
-- Contributor docs: README, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY
-- Issue and PR templates with medical-context PHI warnings
-- Rename helper script for one-shot placeholder replacement
+The scaffolding this repository started from, and its own history, live in
+[medmcp-template](https://github.com/medmcp/medmcp-template/blob/main/CHANGELOG.md).
+Files shared with it are listed in `scripts/shared-files.txt`.

@@ -3,13 +3,14 @@ requires = ["uv_build"]
 build-backend = "uv_build"
 
 [project]
-name = "medmcp-template"
-version = "0.0.0"
-description = "Template for medmcp ecosystem packages (stacks, foundations, tools)."
+name = "medmcp-spine"
+version = "0.1.0"
+description = "Whole-spine segmentation MCP stack for MedMCP (SPINEPS)"
 readme = "README.md"
 license = { file = "LICENSE" }
 authors = [
     { name = "Julian McGinnis", email = "julian.mcginnis@tum.de" },
+    { name = "Hendrik Moeller", email = "hendrik.moeller@tum.de" },
 ]
 classifiers = [
     "Development Status :: 3 - Alpha",
@@ -25,35 +26,52 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Image Processing",
     "Topic :: Scientific/Engineering :: Medical Science Apps.",
 ]
-keywords = ["medical", "image processing", "ai-agent", "mcp"]
+keywords = ["medical", "image processing", "spine", "vertebra", "segmentation", "mri", "ct", "ai-agent", "mcp"]
 requires-python = ">=3.12"
 dependencies = [
-    "mcp>=1.0",
-    # "medmcp-dicom>=0.1",  # uncomment once medmcp-dicom is available
+    # Capped below 2.0: mcp 2.x moved FastMCP out of `mcp.server.fastmcp`, which every
+    # medmcp stack imports. Lift the cap across the ecosystem at once, not here alone --
+    # the core talks to all stacks through the same protocol version.
+    "mcp>=1.9,<2",
+    # Pinned exactly. This stack's model registry mirrors one SPINEPS release: the model
+    # ids, the version-suffixed weight folder names (auto_download.py) and the semantic
+    # label tables all move between releases, and the image bakes weights against them.
+    # A bump is a reviewed change, gated by the build's label verification and the tests.
+    "spineps==2.1.3",
+    # Header and intensity reads in the parent process (lazy import), label counting in
+    # the inference subprocess. Both arrive via spineps anyway; declared because this
+    # package imports them directly.
+    "nibabel>=5",
+    "numpy>=1.24",
+    # torch only ever arrives transitively here (nnU-Net, MONAI, Lightning, torchmetrics).
+    # It is declared directly so [tool.uv.sources] can pin it to the cu128 index -- uv
+    # sources do not apply to transitive dependencies, and without this line the resolver
+    # silently takes the default PyPI wheel (a different CUDA, a different driver floor).
+    # 2.7.1 is the fleet pin shared with medmcp-neuro-core, -totalsegmentator and -cardiac.
+    "torch==2.7.1",
 ]
 
 [project.scripts]
-medmcp-template = "medmcp_template.server:main"
+medmcp-spine = "medmcp_spine.server:main"
 
 [project.entry-points."medmcp.stacks"]
-medmcp-template = "medmcp_template.server:server_config"
+medmcp-spine = "medmcp_spine.server:server_config"
 
 # How a downstream "core" package declares this package as an optional extra:
 # [project.optional-dependencies]
 # neuro = ["medmcp-neuro>=0.1"]
 
 [project.urls]
-Homepage = "https://github.com/medmcp/medmcp-template"
-Issues = "https://github.com/medmcp/medmcp-template/issues"
-
-# Pin git-sourced medmcp packages during development:
-# [tool.uv.sources]
-# medmcp-dicom = { git = "https://github.com/medmcp/medmcp-dicom", branch = "main" }
+Homepage = "https://github.com/medmcp/medmcp-spine"
+Issues = "https://github.com/medmcp/medmcp-spine/issues"
 
 [dependency-groups]
 test = [
     "pytest>=9",
     "pytest-asyncio>=1.2",
+    # tests/test_platform.py evaluates uv.lock's environment markers. It arrives
+    # transitively anyway; declared so the test does not depend on that continuing.
+    "packaging>=24",
 ]
 quality = [
     "ruff>=0.15",
@@ -67,6 +85,25 @@ dev = [
 
 [tool.uv]
 default-groups = ["dev"]
+
+# The cu128 torch wheels declare triton as `sys_platform == 'linux'` with no architecture
+# constraint (PyPI's torch correctly adds platform_machine == 'x86_64'). triton publishes
+# x86_64 wheels only and has no sdist, so on linux/aarch64 resolution fails outright.
+# Restore the missing marker so triton is required on x86_64 only.
+override-dependencies = [
+    "triton; sys_platform == 'linux' and platform_machine == 'x86_64'",
+]
+
+# Pin the PyTorch ecosystem to the CUDA 12.8 build so the GPU image runs on any host
+# driver >= R570. Do not add --torch-backend=auto: it picks a wheel from the host driver
+# and would override this pin.
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu128" }
 
 [tool.ruff]
 line-length = 100
@@ -96,8 +133,15 @@ quote-style = "double"
 
 [tool.pyright]
 include = ["src", "tests"]
+# SPINEPS, TPTBox and torch ship no type information, so every value crossing that
+# boundary is Unknown and strict mode cannot see through it. They are imported in exactly
+# one module -- the inference subprocess entry point -- so excluding that file keeps
+# strict checking everywhere else instead of relaxing reportUnknown* globally.
+exclude = ["src/medmcp_spine/tools/_run_spineps.py"]
 pythonVersion = "3.12"
 typeCheckingMode = "strict"
+# nibabel ships no stubs; the few calls that cross it are narrowed at the call site.
+reportMissingTypeStubs = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

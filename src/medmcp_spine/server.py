@@ -1,0 +1,34 @@
+"""MCP server entrypoint for medmcp-spine."""
+
+from importlib.resources import files as _pkg_files
+
+from mcp.server.fastmcp import FastMCP
+
+from medmcp_spine.tools.catalog import list_spine_labels, list_spine_models
+from medmcp_spine.tools.segmentation import SUBPROCESS_TIMEOUT_SEC, segment_spine
+
+mcp = FastMCP("medmcp-spine")
+
+mcp.add_tool(segment_spine)
+mcp.add_tool(list_spine_models)
+mcp.add_tool(list_spine_labels)
+
+
+def server_config() -> dict[str, object]:
+    """Return MCP server metadata for autodiscovery by the local agent."""
+    return {
+        "name": "medmcp-spine",
+        "command": "medmcp-spine",
+        "skills_path": str(_pkg_files("medmcp_spine") / "skills"),
+        # A whole-spine run is minutes on a GPU and up to an hour on CPU. Keep in
+        # step with segmentation.SUBPROCESS_TIMEOUT_SEC and the Dockerfile label.
+        "tool_timeout_sec": SUBPROCESS_TIMEOUT_SEC,
+        # No startup budget is declared on purpose: inference happens in a
+        # subprocess, so this module imports neither torch nor SPINEPS and
+        # answers tools/list immediately.
+    }
+
+
+def main() -> None:
+    """Launch the MCP server over stdio (JSON-RPC)."""
+    mcp.run(transport="stdio")
