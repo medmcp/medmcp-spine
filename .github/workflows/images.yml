@@ -6,15 +6,18 @@ name: Image
 # Unlike the template default, this workflow builds one architecture. Two reasons,
 # in order of weight:
 #
-#   1. Size. The image is ~18 GB (about 9 GB of dependencies -- torch/cu128,
-#      nnU-Net, MONAI, antspyx -- plus ~5 GB of baked model weights). A hosted
-#      runner cannot hold that twice, and `load: true` materialises it a second
-#      time, so this workflow pushes directly and smoke-tests inside the build
-#      instead (see the RUN steps at the end of the Dockerfile).
-#   2. antspyx, pinned to 0.6.3 by SPINEPS, publishes x86_64 wheels only. It does
+#   1. antspyx, pinned to 0.6.3 by SPINEPS, publishes x86_64 wheels only. It does
 #      ship an sdist and medmcp-neuro-core compiles it on ubuntu-24.04-arm in
-#      ~36 min, so this is slow rather than impossible -- but on top of (1) it
-#      does not fit.
+#      ~36 min, so a second leg is slow rather than impossible -- but it adds that
+#      compile to what is already the longest job in this repo.
+#   2. Size. The image is 16.7 GB (7.4 GB of installed dependencies -- torch/cu128,
+#      nnU-Net, MONAI, antspyx -- plus 4.9 GB of baked model weights, per
+#      `docker image ls` and `du -sh` inside the image). The amd64 leg itself
+#      fits: the first green run built it cold, with no cache to import, in
+#      6.5 min of build step and 10 min of job. What does not fit is holding the
+#      image twice, which `load: true` does, so this workflow pushes directly and
+#      smoke-tests inside the build instead (see the RUN steps at the end of the
+#      Dockerfile).
 #
 # Consequence, stated plainly: the medmcp core refuses to install a foreign-arch
 # stack image (medmcp#97), so this stack is uninstallable on arm64 hosts
@@ -33,6 +36,10 @@ name: Image
 # LICENSE are copied into the image (the package build needs them) but are never
 # read at runtime, so they deliberately do not trigger a rebuild -- which does mean
 # the published image can carry a slightly older copy of them than the repository.
+#
+# That filter only sieves pushes. On a pull request GitHub matches it against the
+# PR's whole head-vs-base diff, so once a PR has touched one of these paths every
+# later push to it rebuilds -- README-only commits included (observed on PR #1).
 #
 # The two lists are identical and must be kept so by hand: GitHub Actions does not
 # support YAML anchors.
@@ -95,7 +102,7 @@ jobs:
             runner: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # An 18 GB image plus its build cache needs every gigabyte the runner has.
+      # A 16.7 GB image plus its build cache needs every gigabyte the runner has.
       - name: Runner resources
         run: |
           uname -m
@@ -118,7 +125,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # Pushed, not loaded: `load: true` would materialise ~18 GB a second time on
+      # Pushed, not loaded: `load: true` would materialise 16.7 GB a second time on
       # a runner that does not have room for it. The tool-registration and
       # baked-weights assertions therefore live in the Dockerfile, where they fail
       # the build before anything is published.

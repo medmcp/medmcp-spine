@@ -119,7 +119,7 @@ def test_downloads_are_retried_per_model() -> None:
 
 
 def test_the_image_smoke_tests_itself() -> None:
-    """CI cannot load an 18 GB image, so the build has to assert instead."""
+    """CI cannot load a 16.7 GB image, so the build has to assert instead."""
     for needle in ("segment_spine", "list_spine_models", "list_spine_labels", "weights_present"):
         assert needle in DOCKERFILE, needle
 

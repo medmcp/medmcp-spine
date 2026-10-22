@@ -125,7 +125,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 ENV PATH=/app/.venv/bin:$PATH \
     UV_NO_SYNC=1
 
-# Smoke test inside the image rather than in CI: at ~18 GB this image cannot be
+# Smoke test inside the image rather than in CI: at 16.7 GB this image cannot be
 # `load:`ed onto a runner alongside its own build cache, so a broken import, a
 # missing skills directory or an unbaked model has to fail the build instead.
 RUN /app/.venv/bin/python -c "import asyncio, pathlib; from medmcp_spine.server import mcp, server_config; names = {t.name for t in asyncio.run(mcp.list_tools())}; assert {'segment_spine', 'list_spine_models', 'list_spine_labels'} <= names, names; cfg = server_config(); assert cfg['tool_timeout_sec'] == 1800.0, cfg; assert pathlib.Path(str(cfg['skills_path'])).is_dir(), cfg; print('tools:', sorted(names))" \
