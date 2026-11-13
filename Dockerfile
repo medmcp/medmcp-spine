@@ -125,6 +125,22 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 ENV PATH=/app/.venv/bin:$PATH \
     UV_NO_SYNC=1
 
+# TPTBox resolves the VibeSeg crop weights in two places, and only one of them
+# honours ${VIBESEG_WEIGHTS_PATH}: auto_download.get_weights_dir() reads the env
+# var, which is where the bake above landed, while
+# inference_nnunet.run_inference_on_file() globs a hardcoded
+# <TPTBox>/segmentation/nnUNet/nnUNet_results and re-raises the StopIteration from
+# its own glob when that directory is missing -- surfacing as "coroutine raised
+# StopIteration" on the first CT, whose semantic model makes the crop mandatory.
+# Point the loader's path at the baked weights -- here rather than in the bake
+# layer, because this is after the last `uv sync` that can touch site-packages --
+# and assert the loader's own globs resolve, so a TPTBox release that moves the
+# path fails the build instead of the first CT.
+RUN TPTBOX_NNUNET="$(/app/.venv/bin/python -c "import importlib.util, pathlib; print(pathlib.Path(importlib.util.find_spec('TPTBox').origin).parent / 'segmentation' / 'nnUNet')")" \
+ && mkdir -p "${TPTBOX_NNUNET}" \
+ && ln -sfn "${VIBESEG_WEIGHTS_PATH}" "${TPTBOX_NNUNET}/nnUNet_results" \
+ && /app/.venv/bin/python -c "from medmcp_spine.tools.models import baked_models; from TPTBox.segmentation.VibeSeg.inference_nnunet import _model_path_ as loader_dir; ids = [m['dataset_id'] for m in baked_models() if m['phase'] == 'crop']; found = {i: sorted(f.name for d in loader_dir.glob('*%03d*' % i) for f in list(d.glob('*__nnUNet*ResEnc*')) + list(d.glob('*__nnUNetPlans*'))) for i in ids}; assert all(found.values()), 'the crop loader reads %s and finds no model folder there for dataset(s) %s; every CT call would fail' % (loader_dir, [i for i, f in found.items() if not f]); print('crop weights visible to the loader:', loader_dir, found)"
+
 # Smoke test inside the image rather than in CI: at 16.7 GB this image cannot be
 # `load:`ed onto a runner alongside its own build cache, so a broken import, a
 # missing skills directory or an unbaked model has to fail the build instead.

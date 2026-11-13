@@ -32,6 +32,11 @@ keys**; changes to those are what the version numbers below track.
   `baked_models.json` for the tools' pre-flight check, and verifies each semantic
   model's own `inference_config.json` against the registry's label tables. It
   also smoke-tests itself, because at 16.7 GB CI cannot load the image.
+- The build links TPTBox's VibeSeg loader path at the baked crop weights.
+  `$VIBESEG_WEIGHTS_PATH` is read only by TPTBox's downloader, while its
+  inference loader globs a hardcoded path inside site-packages, so baking alone
+  left the crop invisible and every CT died with "coroutine raised StopIteration"
+  mid-call. The build now asserts the loader's own globs resolve.
 - `just docker-smoke`, which drives the built image over stdio with
   `--network none` and asserts the protocol stream carries only JSON.
 

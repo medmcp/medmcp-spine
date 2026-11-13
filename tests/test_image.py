@@ -88,6 +88,22 @@ def test_the_weight_directories_are_created_before_any_getter_runs() -> None:
     )
 
 
+def test_the_crop_weights_are_linked_where_the_loader_reads_them() -> None:
+    """TPTBox's inference loader does not honour $VIBESEG_WEIGHTS_PATH.
+
+    Only ``auto_download.get_weights_dir()`` reads the env var, so the bake lands
+    in /opt/vibeseg-models while ``inference_nnunet.run_inference_on_file()`` globs
+    a hardcoded ``<TPTBox>/segmentation/nnUNet/nnUNet_results`` and re-raises its
+    own StopIteration when that is missing -- "coroutine raised StopIteration" on
+    every CT, whose semantic model makes the crop mandatory. The link has to come
+    after the last `uv sync`, the last step that can touch site-packages.
+    """
+    link = DOCKERFILE.index('ln -sfn "${VIBESEG_WEIGHTS_PATH}"')
+    assert DOCKERFILE.rindex("uv sync --frozen --no-dev") < link
+    # Asserted through the loader's own module attribute, not a copy of the path.
+    assert "inference_nnunet import _model_path_" in DOCKERFILE[link:]
+
+
 @pytest.mark.parametrize(
     "variable",
     [
