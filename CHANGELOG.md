@@ -10,6 +10,14 @@ keys**; changes to those are what the version numbers below track.
 
 ## [Unreleased]
 
+### Fixed
+
+- `segment_spine` no longer waits 40 minutes before running on unified-memory
+  GPUs (DGX Spark / GB10). TPTBox waits while more than 70 % of GPU memory looks
+  used, and there CUDA counts the page cache as used, so after a large file copy
+  every run waited the full 40 minutes. The wait is switched off; the stack uses
+  the GPU it was given.
+
 ### Added
 
 - Whole-spine segmentation on SPINEPS 2.1.3: `segment_spine`,
