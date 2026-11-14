@@ -89,6 +89,22 @@ def _device_report(use_cpu: bool) -> dict[str, Any]:
     return {"device": "cuda", "gpu_name": str(torch.cuda.get_device_name(0))}
 
 
+def _run_without_waiting_for_the_gpu() -> None:
+    """Start inference at once instead of waiting for the GPU to look idle.
+
+    TPTBox's nnU-Net predictor waits up to 40 min while more than 70 % of GPU
+    memory is in use (``get_gpu_util``, read from ``torch.cuda.mem_get_info``).
+    On unified-memory GPUs (DGX Spark / GB10) CUDA counts only the OS's free RAM
+    as free and the page cache as used, so after any large file copy the GPU
+    looks 95 % full and every run waits the whole 40 min. The stack runs on the
+    GPU it was given; a real out-of-memory still fails loudly. The function is
+    only used by that wait loop.
+    """
+    from TPTBox.segmentation.nnUnet_utils import predictor
+
+    predictor.get_gpu_util = lambda device: 0.0  # pyright: ignore[reportAttributeAccessIssue]
+
+
 def run(request: dict[str, Any]) -> dict[str, Any]:
     """Run the SPINEPS pipeline once and return a JSON-serialisable result.
 
@@ -121,6 +137,7 @@ def run(request: dict[str, Any]) -> dict[str, Any]:
         get_labeling_model(str(labeling_id), use_cpu=use_cpu).load() if labeling_id else None
     )
 
+    _run_without_waiting_for_the_gpu()
     started = time.monotonic()
     outputs, errcode = segment_image(
         img_ref=BIDS_FILE(str(staged), dataset=str(request["dataset_dir"]), verbose=False),
