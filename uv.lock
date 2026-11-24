@@ -1774,7 +1774,7 @@ test = [
 
 [package.metadata]
 requires-dist = [
-    { name = "mcp", specifier = ">=1.9,<2" },
+    { name = "mcp", specifier = ">=1.19,<2" },
     { name = "nibabel", specifier = ">=5" },
     { name = "numpy", specifier = ">=1.24" },
     { name = "spineps", specifier = "==2.1.3" },
