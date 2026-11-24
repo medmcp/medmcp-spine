@@ -32,7 +32,7 @@ dependencies = [
     # Capped below 2.0: mcp 2.x moved FastMCP out of `mcp.server.fastmcp`, which every
     # medmcp stack imports. Lift the cap across the ecosystem at once, not here alone --
     # the core talks to all stacks through the same protocol version.
-    "mcp>=1.19,<2",
+    "mcp>=1.19,<3",
     # Pinned exactly. This stack's model registry mirrors one SPINEPS release: the model
     # ids, the version-suffixed weight folder names (auto_download.py) and the semantic
     # label tables all move between releases, and the image bakes weights against them.
