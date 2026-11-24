@@ -20,6 +20,7 @@ keys**; changes to those are what the version numbers below track.
 
 ### Added
 
+- Every tool declares its effect (read-only, writes new files, destructive) for MedMCP's approval card.
 - Whole-spine segmentation on SPINEPS 2.1.3: `segment_spine`,
   `list_spine_models` and `list_spine_labels`. One call produces the semantic
   and instance masks, named vertebra levels, centroids, a QC snapshot and

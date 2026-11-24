@@ -4,14 +4,17 @@ from importlib.resources import files as _pkg_files
 
 from mcp.server.fastmcp import FastMCP
 
+from medmcp_spine.effects import tool_effect
 from medmcp_spine.tools.catalog import list_spine_labels, list_spine_models
 from medmcp_spine.tools.segmentation import SUBPROCESS_TIMEOUT_SEC, segment_spine
 
 mcp = FastMCP("medmcp-spine")
 
-mcp.add_tool(segment_spine)
-mcp.add_tool(list_spine_models)
-mcp.add_tool(list_spine_labels)
+# Writes <stem>_spineps/ (SPINEPS's derivatives tree) and <stem>_* masks, tables and
+# snapshot into output_dir; re-runs replace its own files there.
+mcp.add_tool(segment_spine, **tool_effect("writes_new"))
+mcp.add_tool(list_spine_models, **tool_effect("read_only"))
+mcp.add_tool(list_spine_labels, **tool_effect("read_only"))
 
 
 def server_config() -> dict[str, object]:
