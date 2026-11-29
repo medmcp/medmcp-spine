@@ -18,6 +18,15 @@ FROM ${BASE_IMAGE} AS runtime
 # that all three agree.
 LABEL org.medmcp.stack='{"name": "medmcp-spine", "gpu": true, "tool_timeout_sec": 1800, "skills_path": "/app/src/medmcp_spine/skills"}'
 
+# What this image is: the stack version (pyproject's, passed in by the image workflow)
+# and the commit it was built from, as the standard OCI labels. A local build without
+# the build args says so instead of claiming a version.
+ARG STACK_VERSION=0.0.0+local
+ARG VCS_REF=unknown
+LABEL org.opencontainers.image.version="${STACK_VERSION}" \
+      org.opencontainers.image.revision="${VCS_REF}" \
+      org.opencontainers.image.source="https://github.com/medmcp/medmcp-spine"
+
 # libgomp1 is needed by the OpenMP paths in torch, antspyx and SimpleITK.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libgomp1 \
