@@ -10,6 +10,8 @@ keys**; changes to those are what the version numbers below track.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-11-29
+
 ### Fixed
 
 - `segment_spine`: a rejected scan now says why (for example a non-isotropic plane) and how to fix it. Before, it said "see the warnings above" and named a command-line flag.
@@ -87,3 +89,4 @@ changed, beyond the move onto the template:
 The scaffolding this repository started from, and its own history, live in
 [medmcp-template](https://github.com/medmcp/medmcp-template/blob/main/CHANGELOG.md).
 Files shared with it are listed in `scripts/shared-files.txt`.
+
