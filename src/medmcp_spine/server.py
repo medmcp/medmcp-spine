@@ -4,11 +4,16 @@ from importlib.resources import files as _pkg_files
 
 from mcp.server.fastmcp import FastMCP
 
+from medmcp_spine import __version__
 from medmcp_spine.effects import tool_effect
 from medmcp_spine.tools.catalog import list_spine_labels, list_spine_models
 from medmcp_spine.tools.segmentation import SUBPROCESS_TIMEOUT_SEC, segment_spine
 
 mcp = FastMCP("medmcp-spine")
+
+# Report this stack's own version in the MCP handshake (serverInfo.version). FastMCP
+# takes no version argument and otherwise reports the mcp library's version.
+mcp._mcp_server.version = __version__  # pyright: ignore[reportPrivateUsage]
 
 # Writes <stem>_spineps/ (SPINEPS's derivatives tree) and <stem>_* masks, tables and
 # snapshot into output_dir; re-runs replace its own files there.

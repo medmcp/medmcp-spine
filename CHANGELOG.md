@@ -21,6 +21,7 @@ keys**; changes to those are what the version numbers below track.
 
 ### Added
 
+- Releases: a version tag publishes the image as `:X.Y.Z`, `:X.Y` and `:latest`, signed, with a GitHub Release, and the stack reports its own version to MedMCP. Before, it reported the mcp library's version.
 - Every tool declares its effect (read-only, writes new files, destructive) for MedMCP's approval card.
 - Whole-spine segmentation on SPINEPS 2.1.3: `segment_spine`,
   `list_spine_models` and `list_spine_labels`. One call produces the semantic

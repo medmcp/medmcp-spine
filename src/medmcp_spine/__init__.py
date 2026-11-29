@@ -8,4 +8,11 @@ must stay cheap too — which is why SPINEPS and torch are confined to
 :mod:`medmcp_spine.tools._run_spineps`, a module only the inference subprocess loads.
 """
 
-__version__ = "0.1.0"
+from importlib.metadata import PackageNotFoundError, version
+
+# pyproject.toml is the only place the version is written; this reads it back
+# from the installed distribution.
+try:
+    __version__ = version("medmcp-spine")
+except PackageNotFoundError:  # a source tree that is not installed
+    __version__ = "0.0.0+local"
