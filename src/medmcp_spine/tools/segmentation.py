@@ -157,9 +157,15 @@ def _raise_for_errcode(errcode: str, explanation: str, derivatives_dir: Path) ->
     if errcode in ("OK", "ALL_DONE"):
         return
     if errcode == "COMPATIBILITY":
+        # SPINEPS's generic text is written for its command line; say it for the tool.
+        explanation = explanation.replace(" (see the warnings above)", "").replace(
+            "pass --ignore-inference-compatibility", "pass ignore_compatibility=true"
+        )
         raise ValueError(
             f"SPINEPS rejected the input as incompatible with the model: {explanation} "
-            "Check the modality and that the acquisition really is sagittal, or pass "
+            "Check the modality. The models expect an isotropic scan or the acquisition "
+            "plane they were trained on (sagittal for MRI); a scan with thick slices can be "
+            "resampled to isotropic voxels first (medmcp-tptbox process_nifti), or pass "
             "ignore_compatibility=true to run anyway."
         )
     hints = {

@@ -407,6 +407,45 @@ def test_compatibility_names_the_override(
         segmentation.segment_spine(scan, output_dir=tmp_path / "out", modality="t2w")
 
 
+def test_compatibility_drops_the_command_line_wording(tmp_path: Path) -> None:
+    """SPINEPS's CLI text ("warnings above", a CLI flag) is turned into the tool's terms."""
+    generic = (
+        "the input does not match the selected models (see the warnings above). Pick models "
+        "for this modality, or pass --ignore-inference-compatibility to run anyway."
+    )
+    with pytest.raises(ValueError) as info:
+        segmentation._raise_for_errcode("COMPATIBILITY", generic, tmp_path)  # pyright: ignore[reportPrivateUsage]
+    message = str(info.value)
+    assert "warnings above" not in message
+    assert "--ignore-inference-compatibility" not in message
+    assert "ignore_compatibility=true" in message
+    assert "isotropic" in message
+
+
+def test_compatibility_reasons_are_read_from_spineps_log(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The re-check's log lines (colour codes and level tags removed) become the reasons."""
+    import sys
+    import types
+
+    from medmcp_spine.tools import _run_spineps
+
+    def check(img_ref: object, model: object, verbose: bool = True) -> bool:
+        # As SPINEPS prints it: the header sentence and the reasons on one line.
+        print(
+            "\x1b[93m[SPINEPS] ct.nii.gz is incompatible with the selected model. input "
+            "img_nii.get_plane()='sag' is not 'iso' or one of the expected ['iso'].\x1b[0m\x1b[0m"
+        )
+        return False
+
+    seg_utils = types.ModuleType("spineps.seg_utils")
+    seg_utils.check_input_model_compatibility = check  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "spineps.seg_utils", seg_utils)
+    reasons = _run_spineps._compatibility_reasons(object(), [object(), object()])  # pyright: ignore[reportPrivateUsage]
+    assert reasons == [
+        "input img_nii.get_plane()='sag' is not 'iso' or one of the expected ['iso']."
+    ]
+
+
 @pytest.mark.parametrize(
     ("errcode", "needle"),
     [
