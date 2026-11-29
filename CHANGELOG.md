@@ -12,6 +12,7 @@ keys**; changes to those are what the version numbers below track.
 
 ### Fixed
 
+- `segment_spine`: a rejected scan now says why (for example a non-isotropic plane) and how to fix it. Before, it said "see the warnings above" and named a command-line flag.
 - `segment_spine` no longer waits 40 minutes before running on unified-memory
   GPUs (DGX Spark / GB10). TPTBox waits while more than 70 % of GPU memory looks
   used, and there CUDA counts the page cache as used, so after a large file copy

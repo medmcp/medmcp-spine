@@ -26,8 +26,10 @@ is the one module pyright excludes (they ship no type information).
 from __future__ import annotations
 
 import contextlib
+import io
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -163,9 +165,17 @@ def run(request: dict[str, Any]) -> dict[str, Any]:
     instance_path = Path(paths.get("out_vert", ""))
     vibeseg_path = Path(paths.get("out_vibeseg", ""))
 
+    explanation = explain_errcode(errcode)
+    if errcode.name == "COMPATIBILITY":
+        img_ref = BIDS_FILE(str(staged), dataset=str(request["dataset_dir"]), verbose=False)
+        # Only the semantic model reads the scan; the instance model reads its mask.
+        reasons = _compatibility_reasons(img_ref, [model_semantic])
+        if reasons:
+            explanation = " ".join(reasons)
+
     result: dict[str, Any] = {
         "errcode": errcode.name,
-        "explanation": explain_errcode(errcode),
+        "explanation": explanation,
         "outputs": paths,
         "label_counts": {
             "spine": _count_labels(semantic_path),
@@ -180,6 +190,37 @@ def run(request: dict[str, Any]) -> dict[str, Any]:
     if semantic_path.exists():
         result.update(_voxel_geometry(semantic_path))
     return result
+
+
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _compatibility_reasons(img_ref: Any, models: list[Any]) -> list[str]:
+    """Why SPINEPS called the input incompatible, in its own words.
+
+    ``segment_image`` runs its check with ``verbose=False``, so the reasons are
+    never printed and SPINEPS only returns its command-line hint ("see the
+    warnings above"). Running the same check again, with its log captured, gives
+    the caller the actual reason (wrong plane, modality key, ...).
+    """
+    from spineps.seg_utils import check_input_model_compatibility
+
+    reasons: list[str] = []
+    for model in models:
+        buffer = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buffer):
+                check_input_model_compatibility(img_ref, model, verbose=True)
+        except Exception as exc:  # the reasons are a courtesy; never fail on them
+            print(f"compatibility re-check failed: {exc}", file=sys.stderr)
+            continue
+        for line in _ANSI.sub("", buffer.getvalue()).splitlines():
+            text = re.sub(r"^\s*\[[^\]]*\]\s*", "", line)
+            # The reasons follow "<file> is incompatible with the selected model." on one line.
+            text = re.sub(r"\S+ is incompatible with the selected model\.\s*", "", text).strip()
+            if text and text not in reasons:
+                reasons.append(text)
+    return reasons
 
 
 def main(argv: list[str] | None = None) -> int:
