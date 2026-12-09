@@ -28,6 +28,11 @@ keys**; changes to those are what the version numbers below track.
   | `<stem>_ctd.json`, `<stem>_snapshot.png` | `results/medmcp/spine/<stem>_centroids.json`, `<stem>_snapshot.png` |
   | `<stem>_spineps/` | `<stem>_desc-spineps/` |
 
+### Fixed
+
+- Output names: a source whose name ends in `_` or `-` (dcm2niix's `3000534_.nii.gz`) no longer gives a doubled separator (`3000534__desc-…`); `_outputs.py` from medmcp-template.
+
+
 ## [0.1.0] - 2026-11-29
 
 ### Fixed
