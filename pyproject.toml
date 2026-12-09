@@ -48,7 +48,7 @@ dependencies = [
     # sources do not apply to transitive dependencies, and without this line the resolver
     # silently takes the default PyPI wheel (a different CUDA, a different driver floor).
     # 2.7.1 is the fleet pin shared with medmcp-neuro-core, -totalsegmentator and -cardiac.
-    "torch==2.7.1",
+    "torch==2.15.0",
 ]
 
 [project.scripts]
