@@ -44,6 +44,12 @@ def _input_dir(tmp_path: Path) -> None:  # pyright: ignore[reportUnusedFunction]
 
 
 @pytest.fixture(autouse=True)
+def _workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # pyright: ignore[reportUnusedFunction]
+    """The workspace is tmp_path, so results/medmcp/spine/ lands there."""
+    monkeypatch.setenv("MEDMCP_WORKSPACE", str(tmp_path))
+
+
+@pytest.fixture(autouse=True)
 def _no_gpu(monkeypatch: pytest.MonkeyPatch) -> None:  # pyright: ignore[reportUnusedFunction]
     """Keep device resolution off the host's GPU and out of torch."""
     monkeypatch.setattr(_spine, "detect_devices", lambda: ["cuda", "cpu"])
@@ -134,10 +140,10 @@ def patched(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., list[dict
 # ── the happy path ───────────────────────────────────────────────────────────
 
 
-def test_every_artifact_is_produced_under_output_dir(
+def test_a_named_output_dir_gets_everything(
     scan: Path, tmp_path: Path, patched: Callable[..., list[dict[str, Any]]]
 ) -> None:
-    """Eight flat artifacts, the derivatives tree, and nothing beside the input."""
+    """A folder the user names is used as it is, for masks and tables alike."""
     patched()
     before = sorted(p.name for p in scan.parent.iterdir())
     out = tmp_path / "out"
@@ -155,22 +161,81 @@ def test_every_artifact_is_produced_under_output_dir(
     ):
         path = Path(result[key])  # pyright: ignore[reportTypedDictNotRequiredAccess]
         assert path.exists(), key
-        assert out in path.parents, f"{key} escaped output_dir"
+        assert path.parent == out, f"{key} is not in output_dir"
     assert Path(result["derivatives_dir"]).is_dir()
+    assert out in Path(result["derivatives_dir"]).parents
     assert sorted(p.name for p in scan.parent.iterdir()) == before, "wrote next to the input"
+    assert not (tmp_path / "results").exists()
 
 
-def test_flat_names_follow_the_ecosystem_convention(
+STEM = "sub-223_acq-lowresSag_T2w"
+
+
+def test_default_places_follow_the_convention(
     scan: Path, tmp_path: Path, patched: Callable[..., list[dict[str, Any]]]
 ) -> None:
-    """Other stacks and the UI key off these names."""
+    """Masks and the SPINEPS folder beside the input, tables in results/medmcp/spine."""
     patched()
-    result = segmentation.segment_spine(scan, output_dir=tmp_path / "out", modality="t2w")
-    stem = "sub-223_acq-lowresSag_T2w"
-    assert Path(result["semantic_path"]).name == f"{stem}_spine_dseg.nii.gz"
-    assert Path(result["instance_path"]).name == f"{stem}_vert_dseg.nii.gz"
-    assert Path(result["centroids_path"]).name == f"{stem}_ctd.json"
-    assert Path(result["snapshot_path"]).name == f"{stem}_snapshot.png"
+    result = segmentation.segment_spine(scan, modality="t2w")
+    results = tmp_path / "results" / "medmcp" / "spine"
+    assert (
+        Path(result["semantic_path"])
+        == scan.parent / f"{STEM}_seg-semantic_desc-spineps_dseg.nii.gz"
+    )
+    assert (
+        Path(result["instance_path"])
+        == scan.parent / f"{STEM}_seg-instance_desc-spineps_dseg.nii.gz"
+    )
+    assert (
+        Path(result["semantic_labels_path"])
+        == scan.parent / f"{STEM}_seg-semantic_desc-spineps_dseg.tsv"
+    )
+    assert (
+        Path(result["instance_labels_path"])
+        == scan.parent / f"{STEM}_seg-instance_desc-spineps_dseg.tsv"
+    )
+    assert Path(result["derivatives_dir"]).parent == scan.parent / f"{STEM}_desc-spineps"
+    assert Path(result["semantic_volumes_path"]) == results / f"{STEM}_semantic-volumes.csv"
+    assert Path(result["instance_volumes_path"]) == results / f"{STEM}_instance-volumes.csv"
+    assert Path(result["centroids_path"]) == results / f"{STEM}_centroids.json"
+    assert Path(result["snapshot_path"]) == results / f"{STEM}_snapshot.png"
+
+
+def test_every_output_has_a_sidecar(
+    scan: Path, patched: Callable[..., list[dict[str, Any]]]
+) -> None:
+    """One sidecar per file and one for the SPINEPS folder, all returned."""
+    patched()
+    result = segmentation.segment_spine(scan, modality="t2w")
+    sidecars = {Path(p) for p in result["sidecar_paths"]}
+    assert len(sidecars) == 7
+    for name in (
+        f"{STEM}_seg-semantic_desc-spineps_dseg.json",
+        f"{STEM}_seg-instance_desc-spineps_dseg.json",
+        f"{STEM}_desc-spineps.json",
+    ):
+        assert scan.parent / name in sidecars
+    for sidecar in sidecars:
+        assert sidecar.exists()
+    # a JSON result gets a provenance sidecar, not a clash with itself
+    assert Path(result["centroids_path"]).with_name(f"{STEM}_centroids_provenance.json") in sidecars
+    record = json.loads((scan.parent / f"{STEM}_desc-spineps.json").read_text())
+    assert record["Sources"] == [str(scan)]
+    assert record["GeneratedBy"][0]["Tool"] == "segment_spine"
+    assert record["Parameters"]["modality"] == "t2w"
+
+
+def test_label_tables_are_dseg_tsv(
+    scan: Path, patched: Callable[..., list[dict[str, Any]]]
+) -> None:
+    """Only the labels present, as `index` and `name`."""
+    patched()
+    result = segmentation.segment_spine(scan, modality="t2w")
+    semantic = Path(result["semantic_labels_path"]).read_text().splitlines()
+    assert semantic[0] == "index\tname"
+    assert [line.split("\t")[0] for line in semantic[1:]] == ["41", "49", "100"]
+    instance = Path(result["instance_labels_path"]).read_text().splitlines()[1:]
+    assert instance == ["19\tT12", "20\tL1", "119\tdisc below T12", "219\tendplate of T12"]
 
 
 def test_the_result_has_exactly_the_declared_keys(
@@ -224,19 +289,6 @@ def test_volumes_are_counts_times_the_voxel_volume(
     assert rows["Arcus_Vertebrae"] == "200.00"
 
 
-def test_label_csvs_list_only_the_labels_actually_present(
-    scan: Path, tmp_path: Path, patched: Callable[..., list[dict[str, Any]]]
-) -> None:
-    """A table of labels the mask does not contain would invite wrong readings."""
-    patched()
-    result = segmentation.segment_spine(scan, output_dir=tmp_path / "out", modality="t2w")
-    semantic = Path(result["semantic_labels_path"]).read_text().splitlines()
-    assert semantic[0] == "label,structure"
-    assert [line.split(",")[0] for line in semantic[1:]] == ["41", "49", "100"]
-    instance = Path(result["instance_labels_path"]).read_text().splitlines()[1:]
-    assert instance == ["19,T12", "20,L1", "119,disc below T12", "219,endplate of T12"]
-
-
 # ── staging ──────────────────────────────────────────────────────────────────
 
 
@@ -264,16 +316,7 @@ def test_staging_and_derivatives_live_under_output_dir(
     seen = patched()
     out = tmp_path / "out"
     segmentation.segment_spine(scan, output_dir=out, modality="t2w")
-    assert Path(seen[0]["request"]["dataset_dir"]) == out / "sub-223_acq-lowresSag_T2w_spineps"
-
-
-def test_output_dir_defaults_to_the_inputs_directory(
-    scan: Path, patched: Callable[..., list[dict[str, Any]]]
-) -> None:
-    """The ecosystem default, as in the other stacks."""
-    patched()
-    result = segmentation.segment_spine(scan, modality="t2w")
-    assert Path(result["semantic_path"]).parent == scan.parent
+    assert Path(seen[0]["request"]["dataset_dir"]) == out / "sub-223_acq-lowresSag_T2w_desc-spineps"
 
 
 # ── modality ─────────────────────────────────────────────────────────────────

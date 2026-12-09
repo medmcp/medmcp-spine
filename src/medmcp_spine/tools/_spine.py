@@ -414,22 +414,6 @@ def spineps_models_dir() -> Path:
     return Path(os.environ.get(models.SPINEPS_MODELS_ENV, "/opt/spineps-models"))
 
 
-def write_labels_csv(path: Path, labels: Mapping[int, str]) -> Path:
-    """Write a ``label,structure`` CSV, sorted by label.
-
-    Args:
-        path: Destination file.
-        labels: Mask value to structure name.
-
-    Returns:
-        The path written.
-    """
-    lines = ["label,structure"]
-    lines += [f"{value},{name}" for value, name in sorted(labels.items())]
-    path.write_text("\n".join(lines) + "\n")
-    return path
-
-
 def write_volumes_csv(path: Path, volumes: Mapping[str, float]) -> Path:
     """Write a ``structure,volume_mm3`` CSV, largest first.
 

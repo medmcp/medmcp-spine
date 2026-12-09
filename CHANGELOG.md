@@ -10,6 +10,24 @@ keys**; changes to those are what the version numbers below track.
 
 ## [Unreleased]
 
+### Changed
+
+- `segment_spine` follows MedMCP's file convention. The masks and SPINEPS's
+  folder go beside the input, the tables, centroids and snapshot go to
+  `results/medmcp/spine/`, and every file has a `.json` sidecar. A given
+  `output_dir` is used as it is for all of them. The label tables are
+  `_dseg.tsv` (`index`, `name`) instead of `_labels.csv`. The result gains
+  `sidecar_paths`; its other keys are unchanged. What the tool produces is the same.
+
+  | Before | After |
+  |---|---|
+  | `<stem>_spine_dseg.nii.gz` | `<stem>_seg-semantic_desc-spineps_dseg.nii.gz` |
+  | `<stem>_vert_dseg.nii.gz` | `<stem>_seg-instance_desc-spineps_dseg.nii.gz` |
+  | `<stem>_spine_labels.csv`, `<stem>_vert_labels.csv` | `<stem>_seg-semantic_desc-spineps_dseg.tsv`, `<stem>_seg-instance_desc-spineps_dseg.tsv` |
+  | `<stem>_spine_volumes.csv`, `<stem>_vert_volumes.csv` | `results/medmcp/spine/<stem>_semantic-volumes.csv`, `<stem>_instance-volumes.csv` |
+  | `<stem>_ctd.json`, `<stem>_snapshot.png` | `results/medmcp/spine/<stem>_centroids.json`, `<stem>_snapshot.png` |
+  | `<stem>_spineps/` | `<stem>_desc-spineps/` |
+
 ## [0.1.0] - 2026-11-29
 
 ### Fixed

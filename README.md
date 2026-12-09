@@ -31,16 +31,19 @@ file**, per-structure **volume tables** and a **QC snapshot**.
 
 | Tool name | Description | Inputs | Outputs |
 |---|---|---|---|
-| `segment_spine` | Run the SPINEPS pipeline on one volume: semantic and instance masks, vertebra labeling, centroids, volumes, snapshot | `input_path: Path`, `output_dir: Path \| None`, `modality: "auto" \| "t2w" \| "ct"`, `labeling: bool`, `device: "auto" \| "cuda" \| "mps" \| "cpu"`, `override: bool`, `ignore_compatibility: bool` | Eight paths (`semantic_path`, `instance_path`, two `*_labels.csv`, two `*_volumes.csv`, `centroids_path`, `snapshot_path`), the `derivatives_dir`, `vertebrae`, `n_discs`, `device`, `crop_applied`, `reused`, `warnings` |
+| `segment_spine` | Run the SPINEPS pipeline on one volume: semantic and instance masks, vertebra labeling, centroids, volumes, snapshot | `input_path: Path`, `output_dir: Path \| None`, `modality: "auto" \| "t2w" \| "ct"`, `labeling: bool`, `device: "auto" \| "cuda" \| "mps" \| "cpu"`, `override: bool`, `ignore_compatibility: bool` | Eight paths (`semantic_path`, `instance_path`, two `*_dseg.tsv` label tables, two `*-volumes.csv`, `centroids_path`, `snapshot_path`), the `derivatives_dir`, `sidecar_paths`, `vertebrae`, `n_discs`, `device`, `crop_applied`, `reused`, `warnings` |
 | `list_spine_models` | Which models ship in this image and run offline | — | `available`, `unavailable`, `modalities`, `weights_dir`, `weights_present`, `warnings` |
 | `list_spine_labels` | Label integers for the semantic and instance masks, per modality | `modality: "all" \| "t2w" \| "ct"` | `semantic` (per modality), `instance`, the disc/endplate offset convention |
 
-Outputs follow the ecosystem's naming: `<stem>_spine_dseg.nii.gz` and
-`<stem>_vert_dseg.nii.gz` for the two masks, a `<stem>_*_labels.csv`
-(`label,structure`) and `<stem>_*_volumes.csv` (`structure,volume_mm3`) for each,
-plus `<stem>_ctd.json` and `<stem>_snapshot.png`. SPINEPS's own BIDS derivatives
-tree is kept alongside, under `<output_dir>/<stem>_spineps/derivatives_seg/`, for
-anything that wants the raw masks or the per-phase intermediates.
+Outputs follow MedMCP's file convention. Beside the input: the two label maps
+`<stem>_seg-semantic_desc-spineps_dseg.nii.gz` and
+`<stem>_seg-instance_desc-spineps_dseg.nii.gz`, each with a `.tsv` (`index`,
+`name`) naming the labels present, and SPINEPS's own BIDS derivatives tree under
+`<stem>_desc-spineps/derivatives_seg/`. In `results/medmcp/spine/`:
+`<stem>_semantic-volumes.csv` and `<stem>_instance-volumes.csv`
+(`structure,volume_mm3`), `<stem>_centroids.json` and `<stem>_snapshot.png`.
+Every file has a `.json` sidecar. A folder given as `output_dir` is used as it is
+for all of them.
 
 Volumes are voxel counts times the voxel volume, with no partial-volume
 correction — approximate, and more so on thick slices.
@@ -81,7 +84,7 @@ The label sets **differ by modality**, which matters: reading a CT mask with the
 T2w table names the wrong anatomy and yields measurements that look plausible and
 are wrong. Call `list_spine_labels()` for the modality that produced the mask.
 
-Semantic mask (`*_spine_dseg.nii.gz`), following TPTBox's `Location` numbering:
+Semantic mask (`*_seg-semantic_desc-spineps_dseg.nii.gz`), following TPTBox's `Location` numbering:
 
 | Label | T2w | CT |
 |---|---|---|
@@ -102,7 +105,7 @@ while on T2w post-processing derives them from the generic `Endplate` (62),
 leaving whatever stays unclaimed as 62 — which is also why a CT mask can carry a
 62 its own model never declares.
 
-Instance mask (`*_vert_dseg.nii.gz`): each vertebra carries its own id — 1–7 are
+Instance mask (`*_seg-instance_desc-spineps_dseg.nii.gz`): each vertebra carries its own id — 1–7 are
 C1–C7, 8–19 are T1–T12, 20–25 are L1–L6, 26 is S1, 27 is Cocc, and 28 is T13 —
 while the disc below vertebra X is `100 + X` and its endplate `200 + X`. Without
 `labeling=True` the ids are the order the vertebrae were found, **not** anatomical
@@ -248,7 +251,7 @@ that belongs in every stack goes in the template, not here.
 
 - **medmcp-dicom** — produces the NIfTI this stack segments.
 - **medmcp-tptbox** — reorient or resample an input this stack refuses, and feed
-  the `*_vert_dseg.nii.gz` output to its `compute_poi`.
+  the `*_seg-instance_desc-spineps_dseg.nii.gz` output to its `compute_poi`.
 
 ---
 

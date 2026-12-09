@@ -15,8 +15,9 @@ mcp = FastMCP("medmcp-spine")
 # takes no version argument and otherwise reports the mcp library's version.
 mcp._mcp_server.version = __version__  # pyright: ignore[reportPrivateUsage]
 
-# Writes <stem>_spineps/ (SPINEPS's derivatives tree) and <stem>_* masks, tables and
-# snapshot into output_dir; re-runs replace its own files there.
+# Writes the masks and <stem>_desc-spineps/ (SPINEPS's derivatives tree) beside the
+# input, tables and snapshot to results/medmcp/spine/ (or all into a given output_dir);
+# re-runs replace its own files there.
 mcp.add_tool(segment_spine, **tool_effect("writes_new"))
 mcp.add_tool(list_spine_models, **tool_effect("read_only"))
 mcp.add_tool(list_spine_labels, **tool_effect("read_only"))
