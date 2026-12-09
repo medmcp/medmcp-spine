@@ -29,6 +29,11 @@ README.md.
     Apache License 2.0. https://github.com/Hendrik-code/TPTBox
     Cite: Graf R, et al. "VIBESegmentator", European Radiology (2025).
     doi:10.1007/s00330-025-12035-9
+  Training data of the baked weights: per their papers, the SPINEPS models were
+  trained on a subset of the German National Cohort (NAKO) plus public data, and
+  the VIBESegmentator model on NAKO, UK Biobank and in-house MR and CT data. The
+  authors release the weights under the Apache License 2.0 of their repositories
+  with no further terms; nothing of that training data is in this image.
 
   - nnU-Net v2 (segment_spine) -- the inference engine behind both SPINEPS
     phases. Code only; no nnU-Net weights are redistributed here.
