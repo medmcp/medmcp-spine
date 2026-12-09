@@ -12,6 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TypedDict
 
+from medmcp_spine import _outputs
 from medmcp_spine.tools import _spine, models
 from medmcp_spine.tools._spine import Device
 
@@ -23,6 +24,12 @@ SUBPROCESS_TIMEOUT_SEC: float = 1800.0
 #: How much of the subprocess's stderr to quote when it fails. nnU-Net's
 #: tracebacks are long and the useful part is at the end.
 _ERROR_TAIL_LINES: int = 25
+
+#: The stack's short name in MedMCP's file convention (``results/medmcp/spine/``).
+_STACK: str = "spine"
+
+#: The ``desc-`` value of this method in output names.
+_DESC: str = "spineps"
 
 #: SPINEPS's own derivatives folder name, inside the per-call staging directory.
 _DERIVATIVE_NAME: str = "derivatives_seg"
@@ -52,6 +59,7 @@ class SpineSegmentationResult(TypedDict):
     centroids_path: str
     snapshot_path: str
     derivatives_dir: str
+    sidecar_paths: list[str]
     vertebrae: list[str]
     n_vertebrae: int
     n_discs: int
@@ -276,11 +284,20 @@ def segment_spine(
     Produces a semantic mask of the spinal structures, an instance mask
     separating individual vertebrae and intervertebral discs, named vertebra
     levels, centroids and a QC snapshot, plus per-structure volume tables.
+    Files: ``<stem>_seg-semantic_desc-spineps_dseg.nii.gz`` and
+    ``<stem>_seg-instance_desc-spineps_dseg.nii.gz`` (each with a ``.tsv`` of
+    its labels and a ``.json`` sidecar), ``<stem>_desc-spineps/`` (SPINEPS's own
+    derivatives tree), and ``<stem>_semantic-volumes.csv``,
+    ``<stem>_instance-volumes.csv``, ``<stem>_centroids.json`` and
+    ``<stem>_snapshot.png`` with their sidecars.
 
     Args:
         input_path: Absolute path to a 3D NIfTI (``.nii`` / ``.nii.gz``).
-        output_dir: Where to write. Defaults to the input's directory. Every
-            file this tool creates goes here.
+        output_dir: Where to write. Default: the masks, the SPINEPS folder
+            (``<stem>_desc-spineps/``) and their label tables go beside the
+            input, and the volume tables, centroids and snapshot go to
+            ``results/medmcp/spine/``. A folder you give is used as it is for
+            all of them.
         modality: ``"t2w"``, ``"ct"``, or ``"auto"`` to infer from the file name
             and then the intensity range.
         labeling: Also name each vertebra (C1, T5, L3 ...). Without it the
@@ -336,11 +353,10 @@ def segment_spine(
             f"budget. {_spine.cuda_unavailable_note() if device == 'auto' else ''}".strip()
         )
 
-    destination = Path(output_dir) if output_dir is not None else path.parent
-    destination.mkdir(parents=True, exist_ok=True)
     stem = _spine.nii_stem(path)
-    staging = destination / f"{stem}_spineps"
-    staging.mkdir(parents=True, exist_ok=True)
+    # SPINEPS's own derivatives tree is a set of files made together: it lives in
+    # a set folder beside the input, which also holds the staged copy of the input.
+    staging = _outputs.derived_set_folder(path, desc=_DESC, output_dir=output_dir)
 
     # SPINEPS derives its output names from the input's BIDS entities, so the
     # staged name decides them. A single `sub-<label>_<modality>` name keeps every
@@ -392,44 +408,70 @@ def segment_spine(
     counts: dict[str, dict[str, int]] = payload.get("label_counts", {})
     voxel_volume = float(payload.get("voxel_volume_mm3", info.voxel_volume_mm3))
 
-    # Copy SPINEPS's BIDS-named outputs to the flat, predictable names the rest
-    # of the ecosystem uses. The derivatives tree stays, for anything that wants
-    # the raw masks or the per-phase intermediates.
+    semantic_labels = models.semantic_labels(resolved_modality)
+    name_instance = _instance_namer(labeling)
+    present_semantic = {
+        value: semantic_labels.get(value, f"unknown_label_{value}")
+        for value in sorted(int(key) for key in counts.get("spine", {}))
+    }
+    present_instance = {
+        value: name_instance(value) for value in sorted(int(key) for key in counts.get("vert", {}))
+    }
+    parameters: dict[str, object] = {
+        "modality": resolved_modality,
+        "labeling": labeling,
+        "models": {
+            "semantic": triple["semantic"],
+            "instance": triple["instance"],
+            "labeling": triple["labeling"] if labeling else None,
+        },
+        "device": str(payload.get("device", resolved_device)),
+        "ignore_compatibility": ignore_compatibility,
+    }
+    sidecars: list[str] = []
+
+    def record(output: Path) -> None:
+        sidecars.append(
+            str(
+                _outputs.write_sidecar(
+                    output,
+                    stack=_STACK,
+                    tool="segment_spine",
+                    sources=[path],
+                    parameters=parameters,
+                )
+            )
+        )
+
+    # Copy SPINEPS's BIDS-named outputs to the convention's names. The
+    # derivatives tree stays, for anything that wants the raw masks or the
+    # per-phase intermediates.
     flat: dict[str, Path] = {}
-    for key, suffix in (
-        ("out_spine", "_spine_dseg.nii.gz"),
-        ("out_vert", "_vert_dseg.nii.gz"),
-        ("out_ctd", "_ctd.json"),
-        ("out_snap", "_snapshot.png"),
-    ):
+    for key, kind in (("out_spine", "semantic"), ("out_vert", "instance")):
+        flat[key] = _outputs.derived_path(
+            path,
+            desc=_DESC,
+            suffix="dseg",
+            entities={"seg": kind},
+            output_dir=output_dir,
+        )
+    for key, what, ext in (("out_ctd", "centroids", ".json"), ("out_snap", "snapshot", ".png")):
+        flat[key] = _outputs.result_path(_STACK, what, ext, source=path, output_dir=output_dir)
+    for key, target in flat.items():
         source = Path(spineps_outputs.get(key, ""))
-        target = destination / f"{stem}{suffix}"
         if source.name and source.exists():
             shutil.copy2(source, target)
-            flat[key] = target
         else:
             raise RuntimeError(
                 f"SPINEPS reported success but produced no {key} for {path.name}. "
                 f"Look under {derivatives_dir}."
             )
-
-    semantic_labels = models.semantic_labels(resolved_modality)
-    present_semantic = {
-        value: semantic_labels.get(value, f"unknown_label_{value}")
-        for value in sorted(int(key) for key in counts.get("spine", {}))
-    }
-    name_instance = _instance_namer(labeling)
-    present_instance = {
-        value: name_instance(value) for value in sorted(int(key) for key in counts.get("vert", {}))
-    }
-    semantic_labels_path = _spine.write_labels_csv(
-        destination / f"{stem}_spine_labels.csv", present_semantic
-    )
-    instance_labels_path = _spine.write_labels_csv(
-        destination / f"{stem}_vert_labels.csv", present_instance
-    )
+    semantic_labels_path = _outputs.write_label_table(flat["out_spine"], present_semantic)
+    instance_labels_path = _outputs.write_label_table(flat["out_vert"], present_instance)
     semantic_volumes_path = _spine.write_volumes_csv(
-        destination / f"{stem}_spine_volumes.csv",
+        _outputs.result_path(
+            _STACK, "semantic-volumes", ".csv", source=path, output_dir=output_dir
+        ),
         _volumes_from_counts(
             counts.get("spine", {}),
             voxel_volume,
@@ -437,9 +479,13 @@ def segment_spine(
         ),
     )
     instance_volumes_path = _spine.write_volumes_csv(
-        destination / f"{stem}_vert_volumes.csv",
+        _outputs.result_path(
+            _STACK, "instance-volumes", ".csv", source=path, output_dir=output_dir
+        ),
         _volumes_from_counts(counts.get("vert", {}), voxel_volume, name_instance),
     )
+    for written in (*flat.values(), semantic_volumes_path, instance_volumes_path, staging):
+        record(written)
 
     vertebrae = (
         [
@@ -484,6 +530,7 @@ def segment_spine(
         "centroids_path": str(flat["out_ctd"]),
         "snapshot_path": str(flat["out_snap"]),
         "derivatives_dir": str(derivatives_dir),
+        "sidecar_paths": sidecars,
         "vertebrae": vertebrae,
         "n_vertebrae": len(vertebrae),
         "n_discs": n_discs,

@@ -367,12 +367,6 @@ def test_models_dir_follows_the_env_var(monkeypatch: pytest.MonkeyPatch) -> None
 # ── CSV writers ──────────────────────────────────────────────────────────────
 
 
-def test_labels_csv_has_the_ecosystem_header_and_is_sorted(tmp_path: Path) -> None:
-    """Other stacks and the UI read these files; the header is a contract."""
-    path = _spine.write_labels_csv(tmp_path / "labels.csv", {49: "Corpus", 41: "Arcus"})
-    assert path.read_text() == "label,structure\n41,Arcus\n49,Corpus\n"
-
-
 def test_volumes_csv_has_the_ecosystem_header_and_leads_with_the_largest(tmp_path: Path) -> None:
     """Largest first is what a reader wants; the header is the contract."""
     path = _spine.write_volumes_csv(tmp_path / "v.csv", {"L1": 1.5, "T12": 30.25})

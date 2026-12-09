@@ -43,7 +43,7 @@ placeholders:
 > - Input: `/workspace/study/sub-001_T2w.nii.gz`
 > - Modality: `t2w`
 > - Vertebra labeling: enabled
-> - Outputs: `/workspace/study/`
+> - Outputs: beside the input, tables in `results/medmcp/spine/` (or a folder you name)
 >
 > Reply **yes** to proceed.
 
@@ -54,8 +54,12 @@ a GPU and up to an hour on CPU, so a wrong path is expensive.
 
 Call `segment_spine(input_path, output_dir=..., modality=..., labeling=True)`.
 
-- `output_dir` defaults to the input's own directory. Everything the tool writes
-  goes there and nowhere else.
+- `output_dir` is optional. By default the two label maps (with `.tsv` label
+  tables and `.json` sidecars) and the SPINEPS folder `<stem>_desc-spineps/` go
+  beside the input, and the volume tables, centroids and snapshot go to
+  `results/medmcp/spine/`. A folder the user names is used as it is for all of
+  them. The result lists every path, including `sidecar_paths`; pass those on
+  rather than guessing names.
 - `modality`: `"t2w"`, `"ct"` or `"auto"`.
 - `labeling=True` (default) also names each vertebra (C1, T5, L3 …). Set it to
   `False` only if the user explicitly wants raw instances; without it the ids
@@ -98,7 +102,7 @@ plausible and are wrong.
   explicit modality, ask the user — do not guess and re-call.
 - **The file name's BIDS entities beyond `sub-` are not passed to SPINEPS.** The
   tool stages the input under a plain `sub-<label>_<modality>` name so every
-  write stays inside `output_dir` and a non-standard `acq-` value cannot fail the
+  write stays inside the SPINEPS folder and a non-standard `acq-` value cannot fail the
   model's compatibility check. The acquisition plane is taken from the image
   geometry instead. The result says which entities were dropped; relay that.
 - **Runtime.** Minutes per scan on a GPU; 20–60 minutes on CPU, which can exceed
