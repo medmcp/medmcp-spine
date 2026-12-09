@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "medmcp-spine"
-version = "0.1.0"
+version = "0.2.0"
 description = "Whole-spine segmentation MCP stack for MedMCP (SPINEPS)"
 readme = "README.md"
 license = { file = "LICENSE" }

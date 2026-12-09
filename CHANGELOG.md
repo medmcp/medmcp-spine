@@ -10,6 +10,8 @@ keys**; changes to those are what the version numbers below track.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-09
+
 ### Changed
 
 - `segment_spine` follows MedMCP's file convention. The masks and SPINEPS's
