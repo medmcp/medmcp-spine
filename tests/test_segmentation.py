@@ -177,7 +177,7 @@ def test_default_places_follow_the_convention(
     """Masks and the SPINEPS folder beside the input, tables in results/medmcp/spine."""
     patched()
     result = segmentation.segment_spine(scan, modality="t2w")
-    results = tmp_path / "results" / "medmcp" / "spine"
+    results = tmp_path / "results" / "medmcp" / "spine" / "in"
     assert (
         Path(result["semantic_path"])
         == scan.parent / f"{STEM}_seg-semantic_desc-spineps_dseg.nii.gz"

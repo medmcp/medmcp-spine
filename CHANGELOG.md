@@ -24,7 +24,7 @@ keys**; changes to those are what the version numbers below track.
   | `<stem>_spine_dseg.nii.gz` | `<stem>_seg-semantic_desc-spineps_dseg.nii.gz` |
   | `<stem>_vert_dseg.nii.gz` | `<stem>_seg-instance_desc-spineps_dseg.nii.gz` |
   | `<stem>_spine_labels.csv`, `<stem>_vert_labels.csv` | `<stem>_seg-semantic_desc-spineps_dseg.tsv`, `<stem>_seg-instance_desc-spineps_dseg.tsv` |
-  | `<stem>_spine_volumes.csv`, `<stem>_vert_volumes.csv` | `results/medmcp/spine/<stem>_semantic-volumes.csv`, `<stem>_instance-volumes.csv` |
+  | `<stem>_spine_volumes.csv`, `<stem>_vert_volumes.csv` | `results/medmcp/spine/<source folders>/<stem>_semantic-volumes.csv`, `<stem>_instance-volumes.csv` |
   | `<stem>_ctd.json`, `<stem>_snapshot.png` | `results/medmcp/spine/<stem>_centroids.json`, `<stem>_snapshot.png` |
   | `<stem>_spineps/` | `<stem>_desc-spineps/` |
 
